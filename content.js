@@ -435,8 +435,8 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
                     <div style="text-align: center; padding: 18px 12px;">
                         <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(0, 255, 255, 0.12); border: 1px solid rgba(0, 255, 255, 0.4); color: #00ffff; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">Daily Limit Reached</div>
                         <p style="color: #ffffff; font-size: 15px; font-weight: 700; margin-bottom: 6px;">You've Hit Your 10 Free Daily Actions!</p>
-                        <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Upgrade to <strong>Noos.AI Pro ($5/mo)</strong> to unlock Unlimited AI Analysis, Inline Ghost Writer, AI Voice Cloning, and Cloud Persona Sync.</p>
-                        <a href="https://noosai.co.uk/#pricing" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #a855f7); color: #050508; font-weight: 700; text-decoration: none; padding: 10px 24px; border-radius: 999px; font-size: 13px; box-shadow: 0 0 20px rgba(0, 255, 255, 0.45); transition: transform 0.2s;">Unlock Unlimited Pro — $5/mo</a>
+                        <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Upgrade to <strong>Noos.AI Pro (from €9.99/mo)</strong> to unlock Unlimited AI Analysis, 5 Live Call HUD sessions/mo, Inline Ghost Writer, AI Voice Cloning, and Cloud Persona Sync.</p>
+                        <a href="https://noosai.co.uk/#pricing" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #a855f7); color: #050508; font-weight: 700; text-decoration: none; padding: 10px 24px; border-radius: 999px; font-size: 13px; box-shadow: 0 0 20px rgba(0, 255, 255, 0.45); transition: transform 0.2s;">Unlock Unlimited Pro — from €9.99/mo</a>
                     </div>
                 `;
             } else {

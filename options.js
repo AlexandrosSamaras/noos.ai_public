@@ -148,7 +148,7 @@ document.addEventListener('DOMContentLoaded', () => {
         personaProUpsell.classList.remove('hidden');
         personaProUpsell.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
-      if (confirm("Free Plan includes 1 Custom Persona.\n\nUpgrade to Noos.AI Pro ($5/mo) to create Unlimited Custom Personas, sync them with Web Studio, and unlock AI Voice Cloning + Ghost Writer!\n\nWould you like to view Pro plans now?")) {
+      if (confirm("Free Plan includes 1 Custom Persona.\n\nUpgrade to Noos.AI Pro (from €9.99/mo) to create Unlimited Custom Personas, sync them with Web Studio, and unlock AI Voice Cloning + Ghost Writer!\n\nWould you like to view Pro plans now?")) {
         window.open('https://noosai.co.uk/#pricing', '_blank');
       }
       return;
