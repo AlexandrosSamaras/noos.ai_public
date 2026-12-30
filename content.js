@@ -20,7 +20,7 @@ window.ghostWriterEnabled = true;
 let allowNegativeAnimation = true;
 let allowPositiveAnimation = true;
 
-const DISABLED_DOMAINS = ["buy.stripe.com"];
+const DISABLED_DOMAINS = ["buy.stripe.com", "checkout.stripe.com"];
 
 console.log("NoosAI Content Script: Initializing (v5.0)...");
 
@@ -306,11 +306,8 @@ function createResultPanel() {
         forwardButton.addEventListener('click', () => navigateHistoryForward());
 
         // -- Translate Listener --
-        translateSummarySelect.addEventListener('change', (e) => {
-            const targetLang = e.target.value;
-            if (currentActionType === 'summarize' && currentResultData) {
-                handleTranslateSummary(targetLang);
-            }
+        translateSummarySelect.addEventListener('change', () => {
+            handleTranslateSummaryClick();
         });
 
         // -- Follow Up Listener --
@@ -429,16 +426,50 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
             plainTextForCopy = resultData?.message || 'Working...';
         } else if (resultType === 'error') {
             const errorMsg = resultData?.details || resultData?.error || 'An error occurred.';
-            const isLimitError = errorMsg.includes('limit reached') || errorMsg.includes('Payment Required') || errorMsg.includes('Free tier');
+            const isLimitError = /limit\s*(\([^)]+\))?\s*reached/i.test(errorMsg) || errorMsg.includes('Payment Required') || errorMsg.includes('Free tier') || errorMsg.includes('BYOK setup required');
             if (isLimitError) {
-                formattedContent = `
-                    <div style="text-align: center; padding: 18px 12px;">
-                        <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(0, 255, 255, 0.12); border: 1px solid rgba(0, 255, 255, 0.4); color: #00ffff; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">Daily Limit Reached</div>
-                        <p style="color: #ffffff; font-size: 15px; font-weight: 700; margin-bottom: 6px;">You've Hit Your 10 Free Daily Actions!</p>
-                        <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Upgrade to <strong>Noos.AI Pro (from €9.99/mo)</strong> to unlock Unlimited AI Analysis, 5 Live Call HUD sessions/mo, Inline Ghost Writer, AI Voice Cloning, and Cloud Persona Sync.</p>
-                        <a href="https://noosai.co.uk/#pricing" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #a855f7); color: #050508; font-weight: 700; text-decoration: none; padding: 10px 24px; border-radius: 999px; font-size: 13px; box-shadow: 0 0 20px rgba(0, 255, 255, 0.45); transition: transform 0.2s;">Unlock Unlimited Pro — from €9.99/mo</a>
-                    </div>
-                `;
+                const isByokMissing = errorMsg.includes('BYOK setup required');
+                const isMonthlyPaidLimit = /monthly\s+.+limit/i.test(errorMsg) || /for\s+(pro|verifier_pro|studio_team)\s+tier/i.test(errorMsg);
+                if (isByokMissing) {
+                    formattedContent = `
+                        <div style="text-align: center; padding: 18px 12px;">
+                            <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(0, 255, 255, 0.12); border: 1px solid rgba(0, 255, 255, 0.4); color: #00ffff; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">BYOK Setup Required</div>
+                            <p style="color: #ffffff; font-size: 14.5px; font-weight: 700; margin-bottom: 6px;">Add Your Google Gemini API Key</p>
+                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Your BYOK license is active! Paste your Gemini API key in Noos.AI Options (stored locally in your browser only) to unlock unlimited local AI.</p>
+                            <button id="noosai-open-options-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #0066ff); color: #050508; font-weight: 700; border: none; padding: 9px 22px; border-radius: 999px; font-size: 13px; cursor: pointer;">Open Noos.AI Options</button>
+                        </div>
+                    `;
+                } else if (isMonthlyPaidLimit) {
+                    formattedContent = `
+                        <div style="text-align: center; padding: 16px 12px;">
+                            <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.45); color: #fbbf24; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">Monthly Plan Limit Reached</div>
+                            <p style="color: #ffffff; font-size: 14.5px; font-weight: 700; margin-bottom: 6px;">${escapeHTML(errorMsg)}</p>
+                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Upgrade for higher monthly quotas — or add your own Gemini API key in Options for unlimited local BYOK calls.</p>
+                            <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 10px;">
+                                <button id="noosai-buy-verifier-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #38bdf8); color: #050508; font-weight: 700; border: none; padding: 9px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;">Verifier Pro — €29/mo</button>
+                                <button id="noosai-buy-team-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #a855f7, #ec4899); color: #ffffff; font-weight: 700; border: none; padding: 9px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;">Studio Team — €49/seat</button>
+                            </div>
+                            <button id="noosai-open-options-inline-btn" type="button" style="background: none; border: none; color: #38bdf8; font-size: 12px; text-decoration: underline; cursor: pointer;">Or plug in your own Gemini key in Options &rarr;</button>
+                        </div>
+                    `;
+                } else {
+                    formattedContent = `
+                        <div style="text-align: center; padding: 16px 12px;">
+                            <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(0, 255, 255, 0.12); border: 1px solid rgba(0, 255, 255, 0.4); color: #00ffff; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">Daily Limit Reached</div>
+                            <p style="color: #ffffff; font-size: 15px; font-weight: 700; margin-bottom: 6px;">You've Hit Your 10 Free Daily Actions!</p>
+                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Choose <strong>€39 One-Time BYOK</strong> (unlimited local Gemini) or <strong>Pro (from €9.99/mo)</strong> (1,000 Studio &amp; Rewrite actions/mo, 200 Vision captures/mo, Voice Cloning &amp; Cloud Sync).</p>
+                            <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 14px;">
+                                <button id="noosai-buy-pro-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #a855f7); color: #050508; font-weight: 700; border: none; padding: 9px 16px; border-radius: 999px; font-size: 12.5px; cursor: pointer; box-shadow: 0 0 16px rgba(0, 255, 255, 0.35);">Pro — €9.99/mo</button>
+                                <button id="noosai-buy-byok-inline-btn" type="button" style="display: inline-block; background: rgba(0, 255, 255, 0.14); border: 1px solid rgba(0, 255, 255, 0.55); color: #00ffff; font-weight: 700; padding: 9px 16px; border-radius: 999px; font-size: 12.5px; cursor: pointer;">€39 One-Time BYOK</button>
+                            </div>
+                            <div style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 12px; display: flex; gap: 6px; align-items: center;">
+                                <input id="noosai-inline-license-input" type="text" placeholder="Have a key? NOOSAI-..." style="flex: 1; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(0,255,255,0.3); background: rgba(15,23,42,0.85); color: #fff; font-size: 12px; outline: none;" />
+                                <button id="noosai-inline-license-btn" type="button" style="padding: 7px 12px; border-radius: 8px; border: none; background: #00ffff; color: #050508; font-weight: 700; font-size: 12px; cursor: pointer;">Activate</button>
+                            </div>
+                            <div id="noosai-inline-license-status" style="font-size: 11.5px; margin-top: 6px; min-height: 14px;"></div>
+                        </div>
+                    `;
+                }
             } else {
                 formattedContent = `<p style="color: #ffaaaa;">${escapeHTML(errorMsg)}</p>`;
             }
@@ -598,6 +629,91 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
     console.log("CS ShowPanel: Setting contentArea.innerHTML");
     contentArea.innerHTML = formattedContent;
     contentArea.setAttribute('data-copy-text', plainTextForCopy);
+
+    // Wire inline paywall / BYOK controls if present
+    const openOptsInlineBtn = document.getElementById('noosai-open-options-inline-btn');
+    if (openOptsInlineBtn) {
+        openOptsInlineBtn.addEventListener('click', () => {
+            chrome.runtime.sendMessage({ action: 'openOptionsPage' });
+        });
+    }
+    const wireInlineCheckoutBtn = (btnId, plan, defaultLabel) => {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+            btn.textContent = 'Opening Checkout...';
+            btn.disabled = true;
+            chrome.runtime.sendMessage({ action: 'createCheckoutSession', plan }, (resp) => {
+                btn.disabled = false;
+                btn.textContent = defaultLabel;
+                if (resp && resp.success && resp.url) {
+                    window.open(resp.url, '_blank', 'noopener,noreferrer');
+                } else {
+                    window.open('https://noosai.co.uk/#pricing', '_blank', 'noopener,noreferrer');
+                }
+            });
+        });
+    };
+    wireInlineCheckoutBtn('noosai-buy-pro-inline-btn', 'pro_annual', 'Pro — €9.99/mo');
+    wireInlineCheckoutBtn('noosai-buy-byok-inline-btn', 'byok', '€39 One-Time BYOK');
+    wireInlineCheckoutBtn('noosai-buy-verifier-inline-btn', 'verifier_pro', 'Verifier Pro — €29/mo');
+    wireInlineCheckoutBtn('noosai-buy-team-inline-btn', 'studio_team', 'Studio Team — €49/seat');
+
+    // Automated CWS Review Loop: after 5th successful action, show a one-time unobtrusive review bar
+    if (!isError && resultType !== 'processing' && resultType !== 'success' && !isNavigatingHistory && chrome?.storage?.sync) {
+        chrome.storage.sync.get(['successfulActionCount', 'cwsReviewPromptDismissed'], (st) => {
+            if (chrome.runtime.lastError) return;
+            const nextCount = (st.successfulActionCount || 0) + 1;
+            chrome.storage.sync.set({ successfulActionCount: nextCount });
+            if (nextCount >= 5 && !st.cwsReviewPromptDismissed && !document.getElementById('noosai-cws-review-nudge')) {
+                const nudge = document.createElement('div');
+                nudge.id = 'noosai-cws-review-nudge';
+                nudge.style.cssText = 'margin-top:12px;padding:8px 10px;border-radius:8px;background:rgba(0,255,255,0.08);border:1px solid rgba(0,255,255,0.28);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:#cbd5e1;';
+                nudge.innerHTML = '<span>Enjoying Noos.AI? <a id="noosai-cws-review-link" href="https://chromewebstore.google.com/detail/noosai/nlnlihekpmjephcloaphdhhfhlkngcgd/reviews" target="_blank" rel="noopener noreferrer" style="color:#00ffff;font-weight:700;text-decoration:underline;">Leave a 10-sec review &rarr;</a></span><button id="noosai-cws-review-dismiss" type="button" title="Dismiss" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;line-height:1;">&times;</button>';
+                contentArea.appendChild(nudge);
+                document.getElementById('noosai-cws-review-link')?.addEventListener('click', () => {
+                    chrome.storage.sync.set({ cwsReviewPromptDismissed: true });
+                    nudge.remove();
+                });
+                document.getElementById('noosai-cws-review-dismiss')?.addEventListener('click', () => {
+                    chrome.storage.sync.set({ cwsReviewPromptDismissed: true });
+                    nudge.remove();
+                });
+            }
+        });
+    }
+    const inlineLicenseBtn = document.getElementById('noosai-inline-license-btn');
+    if (inlineLicenseBtn) {
+        inlineLicenseBtn.addEventListener('click', () => {
+            const inputEl = document.getElementById('noosai-inline-license-input');
+            const statusEl = document.getElementById('noosai-inline-license-status');
+            const key = inputEl ? inputEl.value.trim() : '';
+            if (!key) {
+                if (statusEl) { statusEl.textContent = 'Please enter a license key.'; statusEl.style.color = '#f87171'; }
+                return;
+            }
+            inlineLicenseBtn.disabled = true;
+            inlineLicenseBtn.textContent = '...';
+            if (statusEl) { statusEl.textContent = 'Verifying...'; statusEl.style.color = '#94a3b8'; }
+            chrome.runtime.sendMessage({ action: 'verifyLicenseKey', licenseKey: key }, (res) => {
+                inlineLicenseBtn.disabled = false;
+                inlineLicenseBtn.textContent = 'Activate';
+                if (res && res.success && res.isPremium) {
+                    const tier = res.tier || 'pro';
+                    chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
+                        showResultPanel('License Activated!', {
+                            message: tier === 'byok'
+                                ? 'BYOK Solo activated! Open Noos.AI Options to add your Gemini API key.'
+                                : 'Your Noos.AI plan is now active!'
+                        }, 'success', false);
+                    });
+                } else if (statusEl) {
+                    statusEl.textContent = res?.message || 'Invalid or inactive key.';
+                    statusEl.style.color = '#f87171';
+                }
+            });
+        });
+    }
     contentArea.setAttribute('data-original-summary', originalSummaryTextForTranslation);
     contentArea.setAttribute('data-original-search-result', originalSearchResultTextForTranslation);
     contentArea.setAttribute('data-followup-context', plainTextForCopy); // [NEW] Store current result for next follow-up
@@ -823,7 +939,7 @@ function handleFollowUpSend() {
 
     // Get target language from one of the dropdowns (they are identical)
     // This ensures the follow-up stays in the desired language
-    const langSelect = document.getElementById('noosai-translate-summary-language');
+    const langSelect = document.getElementById('noosai-translate-summary-select');
     const targetLanguage = langSelect ? langSelect.value : 'auto';
 
     chrome.runtime.sendMessage({
@@ -1027,24 +1143,28 @@ async function handleShareOptionClick(option) { // [MODIFIED] Convert to async f
                         chrome.runtime.sendMessage({ action: "openOptionsPage" });
                     } else if (option === 'notion-button' && exportBtn) {
                         exportBtn.textContent = 'Notion Error';
-                        setTimeout(() => { if (exportBtn) exportBtn.textContent = 'Save to Notion'; }, 3000);
+                        setTimeout(() => { if (exportBtn) exportBtn.textContent = 'Save to Notion'; }, 3500);
                     }
+                    showToast(`Notion Error: ${errorMessage}`, 4500);
                     showTemporaryLinkState('noosai-share-notion', errorMessage, 4000);
                 }
             });
-            break;
+            if (option === 'notion-button') return;
+            return;
         }
         case 'docs':
         case 'chatgpt':
         case 'claude':
         case 'gemini':
-            // [MODIFIED] Send message to background to handle opening and pasting
+            navigator.clipboard.writeText(textToShare).then(() => {
+                showToast('Copied! Press Ctrl+V in the new tab.');
+            }).catch(() => {});
             chrome.runtime.sendMessage({
                 action: "openLLM",
                 target: option,
                 text: textToShare
             });
-            showTemporaryLinkState(`noosai-share-${option}`, 'Opening...', 2000);
+            showTemporaryLinkState(`noosai-share-${option}`, 'Copied & Opening...', 2000);
             break;
     }
 
@@ -1057,48 +1177,72 @@ async function handleShareOptionClick(option) { // [MODIFIED] Convert to async f
 try {
     let currentStreamingAction = null;
 
-    // --- [NEW] Replace Selection Function ---
+    // --- Utility: Clean Toast Notification ---
+    function showToast(message, durationMs = 3000) {
+        let toast = document.getElementById('noosai-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'noosai-toast';
+            Object.assign(toast.style, {
+                position: 'fixed',
+                bottom: '22px',
+                right: '22px',
+                zIndex: '2147483647',
+                background: 'rgba(15, 23, 42, 0.96)',
+                color: '#00ffff',
+                border: '1px solid rgba(0, 255, 255, 0.45)',
+                borderRadius: '10px',
+                padding: '10px 16px',
+                fontSize: '13px',
+                fontWeight: '600',
+                fontFamily: "'Google Sans', 'Roboto', -apple-system, sans-serif",
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                transition: 'opacity 0.2s ease'
+            });
+            document.body.appendChild(toast);
+        }
+        toast.textContent = message;
+        toast.style.opacity = '1';
+        toast.style.display = 'block';
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => {
+            toast.style.opacity = '0';
+            setTimeout(() => { toast.style.display = 'none'; }, 200);
+        }, durationMs);
+    }
+
+    // --- [NEW] Safe Replace Selection Function ---
     function replaceSelectedText(text, targetElement = null) {
         const activeElement = targetElement || document.activeElement;
 
         if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA')) {
             const start = activeElement.selectionStart;
             const end = activeElement.selectionEnd;
-            const val = activeElement.value;
-
-            // If no selection, replace all (Ghost Input behavior)
-            if (start === end) {
-                activeElement.value = text;
+            if (typeof activeElement.setRangeText === 'function') {
+                if (start === end) {
+                    activeElement.setRangeText(text, 0, activeElement.value.length, 'end');
+                } else {
+                    activeElement.setRangeText(text, start, end, 'end');
+                }
             } else {
-                // Insert text
-                activeElement.value = val.slice(0, start) + text + val.slice(end);
+                const val = activeElement.value;
+                activeElement.value = (start === end) ? text : (val.slice(0, start) + text + val.slice(end));
+                activeElement.selectionStart = activeElement.selectionEnd = (start === end) ? text.length : start + text.length;
             }
-
-            // Move cursor to end of inserted text
-            activeElement.selectionStart = activeElement.selectionEnd = (start === end) ? text.length : start + text.length;
-
             activeElement.dispatchEvent(new Event('input', { bubbles: true }));
-        } else if (activeElement && activeElement.isContentEditable) {
-            if (targetElement) {
-                targetElement.focus();
-            }
-            const sel = window.getSelection();
-            if (!sel || sel.isCollapsed) {
-                document.execCommand('selectAll', false, null);
-            }
-            document.execCommand('insertText', false, text);
+            activeElement.dispatchEvent(new Event('change', { bubbles: true }));
+            showToast('Text updated with Noos.AI');
         } else {
-            console.warn("CS: No suitable active element found to replace text. Trying fallback.");
-            // Fallback: Copy to clipboard
+            // Rich / contenteditable / canvas editors: copy safely to clipboard to avoid breaking frameworks
             navigator.clipboard.writeText(text).then(() => {
-                console.log("CS: Text copied to clipboard as fallback.");
-                showResultPanel("Copied to Clipboard", { message: "Could not auto-replace. Text copied." }, 'success', false);
+                showToast('Polished text copied — press Ctrl+V to paste');
+            }).catch(() => {
+                showResultPanel("Polished Text Ready", { rewrittenText: text }, 'rewrite', false);
             });
         }
     }
 
-    // --- [NEW] Inline Ghost Input AI Writing Assistant ---
-    let ghostPill = null;
+    // --- On-Demand Ghost Writer (Triggered via Alt+W inside any focused editable field) ---
     let ghostMenu = null;
     let activeEditableEl = null;
 
@@ -1106,7 +1250,7 @@ try {
         if (!el || el.id?.startsWith('noosai-')) return false;
         if (el.tagName === 'TEXTAREA' && !el.readOnly && !el.disabled) return true;
         if (el.tagName === 'INPUT' && ['text', 'search', 'email'].includes((el.type || 'text').toLowerCase()) && !el.readOnly && !el.disabled) {
-            return el.getBoundingClientRect().width >= 180;
+            return true;
         }
         if (el.isContentEditable) return true;
         return false;
@@ -1128,22 +1272,15 @@ try {
         return '';
     }
 
-    function ensureGhostUI() {
-        if (ghostPill) return;
+    function ensureGhostMenu() {
+        if (ghostMenu) return;
         injectStyles();
-
-        ghostPill = document.createElement('button');
-        ghostPill.id = 'noosai-ghost-pill';
-        ghostPill.type = 'button';
-        ghostPill.title = 'Noos.AI Ghost Writer (Polish, Reply, Concise)';
-        ghostPill.innerHTML = `<span class="noosai-ghost-label">Noos Write</span>`;
-        ghostPill.style.display = 'none';
 
         ghostMenu = document.createElement('div');
         ghostMenu.id = 'noosai-ghost-menu';
         ghostMenu.style.display = 'none';
         ghostMenu.innerHTML = `
-            <div class="noosai-ghost-menu-header">Noos.AI Ghost Writer</div>
+            <div class="noosai-ghost-menu-header">Noos.AI Ghost Writer (Alt+W)</div>
             <button type="button" data-ghost-prompt="Rewrite and polish this text in my authentic voice so it sounds clear, confident, and natural.">Polish in My Voice</button>
             <button type="button" data-ghost-prompt="Fix all grammar, spelling, and punctuation while keeping the exact meaning and tone.">Fix Grammar &amp; Tone</button>
             <button type="button" data-ghost-prompt="Make this text much more concise, punchy, and direct without losing key points.">Make Concise</button>
@@ -1151,71 +1288,43 @@ try {
             <button type="button" data-ghost-prompt="Translate this text into fluent, natural English (or if already English, make it executive-grade).">Translate / Executive</button>
         `;
 
-        ghostPill.addEventListener('mousedown', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!activeEditableEl) return;
-            const isMenuOpen = ghostMenu.style.display === 'flex';
-            if (isMenuOpen) {
-                ghostMenu.style.display = 'none';
-            } else {
-                positionGhostMenu();
-                ghostMenu.style.display = 'flex';
-            }
-        });
-
         ghostMenu.querySelectorAll('button[data-ghost-prompt]').forEach(btn => {
             btn.addEventListener('mousedown', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                const prompt = btn.getAttribute('data-ghost-prompt');
-                runGhostAction(prompt);
+                runGhostAction(btn.getAttribute('data-ghost-prompt'));
             });
         });
 
-        document.body.appendChild(ghostPill);
         document.body.appendChild(ghostMenu);
     }
 
-    function positionGhostPill(el) {
-        if (!ghostPill || !el) return;
+    function showGhostMenuNear(el) {
+        ensureGhostMenu();
         const rect = el.getBoundingClientRect();
-        if (rect.width < 120 || rect.height < 28) {
-            ghostPill.style.display = 'none';
-            if (ghostMenu) ghostMenu.style.display = 'none';
-            return;
-        }
-        const top = Math.max(8, Math.min(window.innerHeight - 36, rect.bottom - 32));
-        const left = Math.max(8, Math.min(window.innerWidth - 110, rect.right - 102));
-        ghostPill.style.top = `${top}px`;
-        ghostPill.style.left = `${left}px`;
-        ghostPill.style.display = 'inline-flex';
+        let top = rect.top - 220;
+        if (top < 12) top = Math.min(window.innerHeight - 230, rect.bottom + 8);
+        let left = Math.max(12, Math.min(window.innerWidth - 230, rect.right - 220));
+        ghostMenu.style.top = `${Math.max(12, top)}px`;
+        ghostMenu.style.left = `${left}px`;
+        ghostMenu.style.display = 'flex';
     }
 
-    function positionGhostMenu() {
-        if (!ghostPill || !ghostMenu) return;
-        const pillRect = ghostPill.getBoundingClientRect();
-        let top = pillRect.top - 215;
-        if (top < 10) top = pillRect.bottom + 6;
-        let left = pillRect.right - 210;
-        if (left < 10) left = 10;
-        ghostMenu.style.top = `${top}px`;
-        ghostMenu.style.left = `${left}px`;
+    function hideGhostUI() {
+        if (ghostMenu) ghostMenu.style.display = 'none';
     }
 
     function runGhostAction(promptInstruction) {
         if (!activeEditableEl) return;
         const text = getEditableText(activeEditableEl).trim();
         if (!text) {
-            if (ghostMenu) ghostMenu.style.display = 'none';
-            showResultPanel("Ghost Writer", { message: "Type a few words or a rough draft inside the text box first, then click Noos Write!" }, 'info', false);
+            hideGhostUI();
+            showToast('Type or select text first, then press Alt+W');
             return;
         }
 
-        if (ghostMenu) ghostMenu.style.display = 'none';
-        const originalHTML = ghostPill.innerHTML;
-        ghostPill.innerHTML = `<span class="noosai-ghost-label">Writing...</span>`;
-        ghostPill.disabled = true;
+        hideGhostUI();
+        showToast('Noos.AI is polishing your text...', 10000);
 
         const targetEl = activeEditableEl;
         chrome.runtime.sendMessage({
@@ -1223,8 +1332,6 @@ try {
             text: text,
             prompt: promptInstruction
         }, (res) => {
-            ghostPill.innerHTML = originalHTML;
-            ghostPill.disabled = false;
             if (res && res.success && res.rewrittenText) {
                 replaceSelectedText(res.rewrittenText, targetEl);
             } else {
@@ -1234,42 +1341,23 @@ try {
         });
     }
 
-    function hideGhostUI() {
-        if (ghostPill) ghostPill.style.display = 'none';
-        if (ghostMenu) ghostMenu.style.display = 'none';
-    }
-
-    document.addEventListener('focusin', (e) => {
-        if (!window.extensionEnabled || window.ghostWriterEnabled === false || DISABLED_DOMAINS.includes(window.location.hostname)) return;
-        const el = e.target;
-        if (isEditableField(el)) {
-            activeEditableEl = el;
-            ensureGhostUI();
-            positionGhostPill(el);
-        }
-    }, true);
-
-    document.addEventListener('input', (e) => {
-        if (!window.extensionEnabled || window.ghostWriterEnabled === false) return;
-        if (e.target === activeEditableEl && ghostPill) {
-            positionGhostPill(activeEditableEl);
+    // Trigger on-demand via Alt+W inside any editable field
+    document.addEventListener('keydown', (e) => {
+        if (e.altKey && (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey) {
+            if (!window.extensionEnabled || window.ghostWriterEnabled === false || DISABLED_DOMAINS.includes(window.location.hostname)) return;
+            const el = document.activeElement;
+            if (isEditableField(el)) {
+                e.preventDefault();
+                e.stopPropagation();
+                activeEditableEl = el;
+                showGhostMenuNear(el);
+            }
         }
     }, true);
 
     document.addEventListener('mousedown', (e) => {
-        if (ghostMenu && ghostMenu.style.display === 'flex') {
-            if (!ghostMenu.contains(e.target) && e.target !== ghostPill && !ghostPill?.contains(e.target)) {
-                ghostMenu.style.display = 'none';
-            }
-        }
-        if (ghostPill && ghostPill.style.display !== 'none') {
-            if (e.target !== activeEditableEl && !activeEditableEl?.contains(e.target) && e.target !== ghostPill && !ghostPill.contains(e.target) && !ghostMenu?.contains(e.target)) {
-                setTimeout(() => {
-                    if (!isEditableField(document.activeElement)) {
-                        hideGhostUI();
-                    }
-                }, 150);
-            }
+        if (ghostMenu && ghostMenu.style.display === 'flex' && !ghostMenu.contains(e.target)) {
+            hideGhostUI();
         }
     }, true);
 
@@ -1292,7 +1380,7 @@ try {
             }
         });
     }
-    // --- [END Ghost Input] ---
+    // --- [END On-Demand Ghost Writer] ---
 
 
     // --- CSS Injection ---
@@ -1333,7 +1421,7 @@ try {
                 // If panel is already open and showing the same message, don't reset it
                 if (resultPanel && resultPanel.classList.contains('panel-visible')) {
                     const contentArea = document.getElementById('noosai-panel-content');
-                    if (contentArea && contentArea.innerHTML.includes("Searching the web") && currentStreamingAction === 'search') {
+                    if (contentArea && contentArea.innerHTML.toLowerCase().includes("searching the web") && currentStreamingAction === 'search') {
                         console.log("CS: Panel already showing search loading state. Skipping reset.");
                         sendResponse({ received: true });
                         return true;
@@ -1375,7 +1463,7 @@ try {
             else if (request.action === "appendResultChunk") {
                 const contentArea = document.getElementById('noosai-panel-content');
                 if (contentArea && request.data) {
-                    if (currentStreamingAction === 'search' && contentArea.innerHTML.includes("Searching the web")) {
+                    if (currentStreamingAction === 'search' && contentArea.innerHTML.toLowerCase().includes("searching the web")) {
                         contentArea.innerHTML = '';
                     }
                     const textNode = document.createTextNode(request.data);
@@ -1392,8 +1480,9 @@ try {
                     let citationsHtml = '<div style="margin-top: 15px; padding-top: 10px; border-top: 1px solid #334155;">';
                     citationsHtml += '<p style="font-weight: 500; margin-bottom: 5px; color: #b5c8e4;">Sources:</p><ul style="list-style-type: disc; padding-left: 20px; margin:0;">';
                     citations.forEach((citation) => {
-                        if (citation.uri && citation.uri.trim() !== '') {
-                            citationsHtml += `<li style="margin-bottom: 5px; font-size:0.9em;"><a href="${escapeHTML(citation.uri)}" target="_blank" rel="noopener noreferrer" style="color: var(--link-color);">${escapeHTML(citation.uri)}</a></li>`;
+                        if (citation.uri && /^https?:\/\//i.test(citation.uri.trim())) {
+                            const safeUri = citation.uri.trim();
+                            citationsHtml += `<li style="margin-bottom: 5px; font-size:0.9em;"><a href="${escapeHTML(safeUri)}" target="_blank" rel="noopener noreferrer" style="color: var(--link-color);">${escapeHTML(safeUri)}</a></li>`;
                         }
                     });
                     citationsHtml += '</ul></div>';
@@ -1633,97 +1722,7 @@ try {
     // Dynamic overrides handled via content.css and injectStyles()
 } catch (e) {}
 
-// --- [NEW] Auto-Paste to LLM ---
-function checkAndPerformLLMPaste() {
-    chrome.storage.local.get('pendingLLMPaste', (data) => {
-        const pending = data.pendingLLMPaste;
-        if (!pending) return;
-
-        // Check if the pending paste is recent (e.g., within last 60 seconds)
-        if (Date.now() - pending.timestamp > 60000) {
-            chrome.storage.local.remove('pendingLLMPaste');
-            return;
-        }
-
-        const currentUrl = window.location.href;
-        let isMatch = false;
-        let selector = '';
-
-        if (pending.target === 'chatgpt' && currentUrl.includes('chatgpt.com')) {
-            isMatch = true;
-            selector = '#prompt-textarea';
-        } else if (pending.target === 'claude' && currentUrl.includes('claude.ai')) {
-            isMatch = true;
-            selector = 'div[contenteditable="true"]';
-        } else if (pending.target === 'gemini' && currentUrl.includes('gemini.google.com')) {
-            isMatch = true;
-            selector = 'div[contenteditable="true"][role="textbox"]';
-        } else if (pending.target === 'docs' && currentUrl.includes('docs.google.com')) {
-            isMatch = true;
-            // Google Docs is tricky. We target the editor iframe or the main editor div.
-            // The most reliable way for Docs is often just waiting for focus and pasting.
-            selector = '.docs-textevent-target-iframe';
-        }
-
-        if (isMatch) {
-            console.log(`CS: Match found for ${pending.target}. Waiting for input field...`);
-
-            const attemptPaste = (attemptsLeft) => {
-                const inputField = document.querySelector(selector);
-                if (inputField) {
-                    console.log("CS: Input field found. Pasting text...");
-
-                    // Focus the field
-                    inputField.focus();
-
-                    // Small delay to ensure focus is registered
-                    setTimeout(() => {
-                        if (pending.target === 'docs') {
-                            // Google Docs specific handling
-                            // We try to paste into the active element (usually the iframe)
-                            const success = document.execCommand('insertText', false, pending.text);
-                            if (!success) {
-                                console.warn("CS: Docs paste failed via execCommand. User may need to paste manually.");
-                                // Fallback: Copy to clipboard again just in case
-                                navigator.clipboard.writeText(pending.text);
-                            }
-                        }
-                        // For contenteditable divs (Claude, Gemini)
-                        else if (inputField.isContentEditable) {
-                            // Try execCommand first as it's most reliable for rich text editors
-                            const success = document.execCommand('insertText', false, pending.text);
-
-                            if (!success) {
-                                // Fallback: Direct manipulation + events
-                                console.log("CS: execCommand failed, trying fallback...");
-                                inputField.textContent = pending.text;
-                                inputField.dispatchEvent(new Event('input', { bubbles: true }));
-                            }
-                        } else {
-                            // For textarea (ChatGPT)
-                            inputField.value = pending.text;
-                            inputField.dispatchEvent(new Event('input', { bubbles: true }));
-                            // Adjust height if needed
-                            inputField.style.height = 'auto';
-                            inputField.style.height = inputField.scrollHeight + 'px';
-                        }
-
-                        // Clear storage
-                        chrome.storage.local.remove('pendingLLMPaste');
-                    }, 100);
-
-                } else if (attemptsLeft > 0) {
-                    setTimeout(() => attemptPaste(attemptsLeft - 1), 500);
-                } else {
-                    console.warn("CS: Input field not found after retries.");
-                }
-            };
-
-            // Start attempting to paste (try for 10 seconds)
-            attemptPaste(20);
-        }
-    });
-}
+// --- [REMOVED] Fragile LLM Auto-Paste DOM Scraping (Now uses Clipboard Copy + Ctrl+V toast) ---
 
 // --- [NEW] Magic Pointer Feature ---
 let magicPointerThinking = false;
@@ -1880,8 +1879,7 @@ function handleMagicPointerAction(x, y, customRect) {
         magicPointerThinking = true;
         document.body.classList.add('noosai-magic-pointer-loading');
         
-        const isYouTube = window.location.href.includes('youtube.com/watch');
-        const loadingMsg = isYouTube ? "Extracting video transcript & analyzing frames..." : "Gathering visual data & identifying elements...";
+        const loadingMsg = "Analyzing screen region with Vision AI...";
         showResultPanel("Analyzing Context...", { message: loadingMsg }, 'processing', false);
         
         // Visual Pulse
@@ -1990,28 +1988,30 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             const dpr = request.viewport?.devicePixelRatio || window.devicePixelRatio || 1;
 
             if (request.customRect) {
-                // SELECTION CROP
-                sx = request.customRect.x * dpr;
-                sy = request.customRect.y * dpr;
-                sw = request.customRect.width * dpr;
-                sh = request.customRect.height * dpr;
-                
+                // SELECTION CROP (clamped strictly to screenshot bounds)
+                sx = Math.max(0, Math.min(img.width - 1, Math.round(request.customRect.x * dpr)));
+                sy = Math.max(0, Math.min(img.height - 1, Math.round(request.customRect.y * dpr)));
+                sw = Math.max(1, Math.min(img.width - sx, Math.round(request.customRect.width * dpr)));
+                sh = Math.max(1, Math.min(img.height - sy, Math.round(request.customRect.height * dpr)));
+
                 const aspect = sw / sh;
                 if (sw > sh) {
-                    dw = Math.min(sw, VISION_SIZE);
-                    dh = dw / aspect;
+                    dw = Math.max(1, Math.round(Math.min(sw, VISION_SIZE)));
+                    dh = Math.max(1, Math.round(dw / aspect));
                 } else {
-                    dh = Math.min(sh, VISION_SIZE);
-                    dw = dh * aspect;
+                    dh = Math.max(1, Math.round(Math.min(sh, VISION_SIZE)));
+                    dw = Math.max(1, Math.round(dh * aspect));
                 }
             } else {
-                // POINT CROP (DEFAULT)
-                sx = Math.max(0, request.coords.x * dpr - VISION_SIZE/2);
-                sy = Math.max(0, request.coords.y * dpr - VISION_SIZE/2);
-                sw = VISION_SIZE;
-                sh = VISION_SIZE;
-                dw = VISION_SIZE;
-                dh = VISION_SIZE;
+                // POINT CROP (clamped strictly to screenshot bounds)
+                const targetW = Math.min(VISION_SIZE, img.width);
+                const targetH = Math.min(VISION_SIZE, img.height);
+                sx = Math.max(0, Math.min(img.width - targetW, Math.round(request.coords.x * dpr - targetW / 2)));
+                sy = Math.max(0, Math.min(img.height - targetH, Math.round(request.coords.y * dpr - targetH / 2)));
+                sw = Math.max(1, Math.min(img.width - sx, targetW));
+                sh = Math.max(1, Math.min(img.height - sy, targetH));
+                dw = sw;
+                dh = sh;
             }
 
             canvas.width = dw;
@@ -2077,19 +2077,26 @@ function checkAndPerformLicenseAutoActivation() {
         if (!key || key.length < 8) return;
         chrome.runtime.sendMessage({ action: "verifyLicenseKey", licenseKey: key }, (res) => {
             if (res && res.success && res.isPremium) {
-                chrome.storage.sync.set({ isPremium: true, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
+                const tier = res.tier || 'pro';
+                chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
                     const statusEl = document.getElementById('noosai-auto-activate-status');
                     if (statusEl) {
-                        statusEl.textContent = "Noos.AI Pro Activated Automatically in Your Extension!";
+                        statusEl.style.display = 'block';
+                        statusEl.textContent = tier === 'byok'
+                            ? "Noos.AI BYOK Solo Activated Automatically!"
+                            : "Noos.AI Activated Automatically in Your Extension!";
                         statusEl.style.color = "#4ade80";
                     }
-                    showResultPanel("Noos.AI Pro Activated!", {
-                        message: "Your license key has been automatically verified and activated! You now have Unlimited AI Actions, AI Voice Cloning, Ghost Writer & Cloud Sync."
+                    showResultPanel("Noos.AI Activated!", {
+                        message: tier === 'byok'
+                            ? "Your BYOK Solo license is verified! Open Noos.AI Options to add your local Gemini API key."
+                            : "Your license key has been verified and activated! You now have full access to your Noos.AI plan."
                     }, 'success', false);
                 });
             } else {
                 const statusEl = document.getElementById('noosai-auto-activate-status');
                 if (statusEl) {
+                    statusEl.style.display = 'block';
                     statusEl.textContent = res?.message || "Invalid or inactive license key.";
                     statusEl.style.color = "#f87171";
                 }
@@ -2120,7 +2127,6 @@ function checkAndPerformLicenseAutoActivation() {
 
 // --- Initialization Call ---
 initializeExtensionState();
-checkAndPerformLLMPaste(); // [NEW] Check for pending paste on load
-checkAndPerformLicenseAutoActivation(); // [NEW] Auto-activate Pro after checkout
-console.log("NoosAI Content Script: Initialization finished (v5.1)");
+checkAndPerformLicenseAutoActivation();
+console.log("NoosAI Content Script: Initialization finished (v3.3.1)");
 })();

@@ -17,22 +17,25 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Interactive Alt-key detection in sandbox for tactile feedback
-  const sandboxHint = document.querySelector('.sandbox-hint');
-  if (sandboxHint) {
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Alt') {
-        sandboxHint.textContent = '🔥 ALT KEY DETECTED! Now click & drag a box over either demo card:';
-        sandboxHint.style.background = 'rgba(0, 255, 255, 0.3)';
-        sandboxHint.style.borderColor = '#00ffff';
+  const openOptionsWelcomeBtn = document.getElementById('openOptionsWelcomeBtn');
+  if (openOptionsWelcomeBtn) {
+    openOptionsWelcomeBtn.addEventListener('click', () => {
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.openOptionsPage) {
+        chrome.runtime.openOptionsPage();
+      } else {
+        window.open('options.html', '_blank');
       }
     });
+  }
 
-    window.addEventListener('keyup', (e) => {
-      if (e.key === 'Alt') {
-        sandboxHint.textContent = '⚡ HOLD "ALT" & DRAG A BOX OVER EITHER DEMO CARD BELOW:';
-        sandboxHint.style.background = 'rgba(0, 255, 255, 0.15)';
-        sandboxHint.style.borderColor = 'rgba(0, 255, 255, 0.4)';
+  const openSandboxBtn = document.getElementById('openSandboxBtn');
+  if (openSandboxBtn) {
+    openSandboxBtn.addEventListener('click', () => {
+      const sandboxUrl = 'https://noosai.co.uk/app/sandbox.html?from=welcome';
+      if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+        chrome.tabs.create({ url: sandboxUrl });
+      } else {
+        window.open(sandboxUrl, '_blank', 'noopener,noreferrer');
       }
     });
   }

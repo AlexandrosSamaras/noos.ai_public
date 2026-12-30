@@ -1,20 +1,20 @@
 {
   "manifest_version": 3,
-  "name": "Noos.AI: Spatial AI Copilot, Ghost Writer & Screen Summary",
-  "version": "3.2.1",
-  "description": "10 FREE daily AI actions! Alt+Click Vision AI, YouTube & Page Summary, Inline Ghost Writer, Voice Cloning & 1-Click Notion Sync.",
+  "name": "Noos.AI: Voice-Cloned Reply Writer & Visual Notion Clipper",
+  "version": "3.3.1",
+  "description": "10 FREE daily AI actions! Alt+Drag Vision-to-Notion Clipper, Voice-Cloned Reply Writer, Custom Personas & Shareable Briefs.",
   "permissions": [
     "activeTab",
     "scripting",
     "storage",
-    "unlimitedStorage",
     "contextMenus",
     "clipboardWrite"
   ],
   "host_permissions": [
     "<all_urls>",
     "https://sentiment-analyzer-service-872183226779.us-central1.run.app/*",
-    "https://api.notion.com/"
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.notion.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -29,7 +29,18 @@
       ],
       "js": [
         "content_utils.js",
-        "content.js",
+        "content.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*",
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*",
+        "https://*.zoom.us/*",
+        "https://noosai.co.uk/*"
+      ],
+      "js": [
         "live_hud.js"
       ]
     }
@@ -50,5 +61,15 @@
     "48": "icon48.png",
     "128": "icon128.png"
   },
-  "options_page": "options.html"
+  "options_page": "options.html",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "content.css"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
 }

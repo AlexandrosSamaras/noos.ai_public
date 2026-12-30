@@ -32,6 +32,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // --- State ---
   let isPremium = false;
+  let currentTier = 'free';
 
   // --- Helper Functions ---
 
@@ -41,16 +42,61 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function refreshQuotaMeter() {
     const quotaMeterBox = document.getElementById("quotaMeterBox");
+    const quotaMeterLabel = document.getElementById("quotaMeterLabel");
     const quotaMeterCount = document.getElementById("quotaMeterCount");
     const quotaProgressFill = document.getElementById("quotaProgressFill");
+    const proValueTeaser = document.getElementById("proValueTeaser");
 
     sendMessageToBackground({ action: "getQuotaStatus" }, (res) => {
       if (!res || !res.limits) return;
-      if (res.tier === "pro" || isPremium) {
+      const tier = res.tier || currentTier;
+      if (tier === "byok" || res.isByok) {
         if (usageCounter) {
-          usageCounter.textContent = "Unlimited Pro Active";
+          usageCounter.textContent = "BYOK Solo · Unlimited Local Gemini";
           usageCounter.style.display = "block";
           usageCounter.style.color = "var(--primary-cyan)";
+        }
+        if (quotaMeterBox) quotaMeterBox.style.display = "flex";
+        if (quotaMeterLabel) quotaMeterLabel.textContent = "BYOK Local Engine";
+        if (quotaMeterCount) {
+          quotaMeterCount.textContent = "Unlimited Local Calls";
+          quotaMeterCount.style.color = "var(--primary-cyan)";
+        }
+        if (quotaProgressFill) quotaProgressFill.style.width = "100%";
+        if (proValueTeaser) {
+          proValueTeaser.style.display = "block";
+          proValueTeaser.textContent = "Direct Gemini API calls from your browser · Zero hosted caps";
+        }
+        return;
+      }
+      if (tier === "pro" || tier === "verifier_pro" || tier === "studio_team" || isPremium) {
+        const tierName = tier === 'studio_team' ? 'Studio Team' : tier === 'verifier_pro' ? 'Verifier Pro' : 'Pro';
+        const cap = res.limits.studioActions || 1000;
+        const used = res.usage ? (res.usage.studioActions || 0) : 0;
+        const remStudio = Math.max(0, cap - used);
+        const remVision = res.remaining ? (res.remaining.magicPointer ?? 0) : 0;
+        const remSearch = res.remaining ? (res.remaining.searchActions ?? 0) : 0;
+        const remVerify = res.remaining ? (res.remaining.verifyActions ?? 0) : 0;
+        const pct = Math.min(100, Math.round((used / cap) * 100));
+
+        if (usageCounter) {
+          usageCounter.textContent = `${tierName} · ${used}/${cap} mo`;
+          usageCounter.style.display = "block";
+          usageCounter.style.color = "var(--primary-cyan)";
+        }
+        if (quotaMeterBox) quotaMeterBox.style.display = "flex";
+        if (quotaMeterLabel) quotaMeterLabel.textContent = `${tierName} Monthly Quota`;
+        if (quotaMeterCount) {
+          quotaMeterCount.textContent = `${remStudio} Studio left`;
+          quotaMeterCount.style.color = pct >= 85 ? "#f59e0b" : "var(--primary-cyan)";
+        }
+        if (quotaProgressFill) {
+          quotaProgressFill.style.width = `${pct}%`;
+          quotaProgressFill.classList.toggle("warning", pct >= 85);
+        }
+        if (proValueTeaser) {
+          proValueTeaser.style.display = "block";
+          proValueTeaser.textContent = `Left this month: ${remVision} Vision · ${remVerify} Verify · ${remSearch} Search`;
         }
         return;
       }
@@ -65,6 +111,7 @@ document.addEventListener("DOMContentLoaded", () => {
         usageCounter.style.display = "block";
       }
       if (quotaMeterBox) quotaMeterBox.style.display = "flex";
+      if (quotaMeterLabel) quotaMeterLabel.textContent = "Free Daily Actions";
       if (quotaMeterCount) {
         quotaMeterCount.textContent = remaining === 0 ? "0 left — Limit Reached" : `${remaining} / ${limit} left today`;
         quotaMeterCount.style.color = remaining <= 2 ? "#f59e0b" : "var(--primary-cyan)";
@@ -77,6 +124,9 @@ document.addEventListener("DOMContentLoaded", () => {
           quotaProgressFill.classList.remove("warning");
         }
       }
+      if (proValueTeaser) {
+        proValueTeaser.style.display = "block";
+      }
     });
   }
 
@@ -86,15 +136,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const revenueSection = document.getElementById('revenueSection');
 
     if (premiumStatus) {
-      if (tierInfo) tierInfo.textContent = "Premium Tier";
+      if (tierInfo) tierInfo.textContent = currentTier === 'byok' ? "BYOK Solo" : "Premium Tier";
       if (usageCounter) {
-        usageCounter.textContent = "Unlimited Pro Active";
+        usageCounter.textContent = currentTier === 'byok'
+          ? "BYOK Solo · Unlimited Local Gemini"
+          : "Pro Plan Active";
         usageCounter.style.display = 'block';
         usageCounter.style.color = 'var(--primary-cyan)';
       }
+      refreshQuotaMeter();
       if (upgradeButton) upgradeButton.style.display = 'none';
       if (licenseSection) licenseSection.style.display = 'none';
-      if (revenueSection) revenueSection.style.display = 'none'; // [NEW] Hide the entire top pill box
+      if (revenueSection) revenueSection.style.display = 'flex';
       
       if (tierInfo) {
         tierInfo.style.display = 'none';
@@ -104,7 +157,8 @@ document.addEventListener("DOMContentLoaded", () => {
         usageCounter.style.marginBottom = '0';
       }
       if (premiumStatusTopBarElement) {
-        premiumStatusTopBarElement.style.display = 'inline-block'; // [NEW] Show sleek header badge
+        premiumStatusTopBarElement.textContent = currentTier === 'byok' ? 'BYOK' : currentTier === 'studio_team' ? 'Team' : currentTier === 'verifier_pro' ? 'Verifier' : 'Pro';
+        premiumStatusTopBarElement.style.display = 'inline-block';
       }
     } else {
       if (tierInfo) {
@@ -123,18 +177,19 @@ document.addEventListener("DOMContentLoaded", () => {
         licenseSection.style.display = 'flex';
       }
       if (revenueSection) {
-        revenueSection.style.display = 'flex'; // [NEW] Show if free tier
+        revenueSection.style.display = 'flex';
       }
       if (premiumStatusTopBarElement) {
-        premiumStatusTopBarElement.style.display = 'none'; // [NEW] Hide badge if free
+        premiumStatusTopBarElement.style.display = 'none';
       }
       refreshQuotaMeter();
     }
 
     const versionEl = document.getElementById('extensionVersion');
     if (versionEl) {
-      const ver = chrome.runtime?.getManifest?.()?.version || '3.2.0';
-      versionEl.textContent = `v${ver} ${premiumStatus ? 'Pro' : 'Free'}`;
+      const ver = chrome.runtime?.getManifest?.()?.version || '3.3.1';
+      const label = currentTier === 'byok' ? 'BYOK' : (premiumStatus ? 'Pro' : 'Free');
+      versionEl.textContent = `v${ver} ${label}`;
     }
   }
 
@@ -177,8 +232,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (customAnalysisStatus) {
       customAnalysisStatus.textContent = '';
     }
-
-    updateTierInfo(isPremium);
   }
 
   function sendMessageToBackground(message, callback) {
@@ -212,7 +265,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // --- Load all settings on popup open ---
   chrome.storage.sync.get(
-    ["extensionEnabled", "isPremium", "licenseKey", "userPersona", "customPersonas"], // [MODIFIED] Get custom personas
+    ["extensionEnabled", "isPremium", "licenseTier", "licenseKey", "userPersona", "customPersonas"], // [MODIFIED] Get custom personas
     (data) => {
       // createTopBar(); // [REMOVED] Using static HTML
 
@@ -230,6 +283,7 @@ document.addEventListener("DOMContentLoaded", () => {
       updateStatusLabel(isEnabled);
 
       isPremium = data.isPremium === true;
+      currentTier = data.licenseTier || (isPremium ? 'pro' : 'free');
       updateTierInfo(isPremium);
 
       // Auto-heal: If user has a licenseKey saved but isPremium is false, automatically verify and restore premium
@@ -237,8 +291,10 @@ document.addEventListener("DOMContentLoaded", () => {
         console.log("Popup: License key detected without active premium flag. Attempting auto-restore...");
         sendMessageToBackground({ action: "verifyLicenseKey", licenseKey: data.licenseKey }, (response) => {
           if (response?.success && response?.isPremium) {
-            chrome.storage.sync.set({ isPremium: true });
+            const tier = response.tier || 'pro';
+            chrome.storage.sync.set({ isPremium: true, licenseTier: tier });
             isPremium = true;
+            currentTier = tier;
             updateTierInfo(true);
             console.log("Popup: Premium auto-restored successfully.");
           }
@@ -309,8 +365,18 @@ document.addEventListener("DOMContentLoaded", () => {
   if (upgradeButton) {
     upgradeButton.addEventListener("click", () => {
       if (toggleSwitch && toggleSwitch.checked) {
-        console.log("Upgrade clicked.");
-        chrome.tabs.create({ url: "https://noosai.co.uk/#pricing" });
+        const origText = upgradeButton.textContent;
+        upgradeButton.disabled = true;
+        upgradeButton.textContent = "Opening Stripe Checkout...";
+        sendMessageToBackground({ action: "createCheckoutSession", plan: "pro_annual" }, (res) => {
+          upgradeButton.disabled = false;
+          upgradeButton.textContent = origText;
+          if (res && res.success && res.url) {
+            chrome.tabs.create({ url: res.url });
+          } else {
+            chrome.tabs.create({ url: "https://noosai.co.uk/#pricing" });
+          }
+        });
       }
     });
   }
@@ -345,10 +411,11 @@ document.addEventListener("DOMContentLoaded", () => {
           licenseStatus.textContent = "Verification error.";
           licenseStatus.style.color = 'red';
         } else if (response?.success && response?.isPremium) {
-          licenseStatus.textContent = "Premium Activated!";
+          const tier = response.tier || 'pro';
+          licenseStatus.textContent = tier === 'byok' ? "BYOK Solo Activated!" : "Premium Activated!";
           licenseStatus.style.color = 'var(--primary-neon-blue)';
 
-          chrome.storage.sync.set({ isPremium: true, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
+          chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
             if (chrome.runtime.lastError) {
               console.error("Popup: CRITICAL: Failed to save premium status & license key:", chrome.runtime.lastError);
               licenseStatus.textContent = "Activated, but failed to save. Please retry.";
@@ -357,6 +424,7 @@ document.addEventListener("DOMContentLoaded", () => {
               console.log("Popup: Premium status and license key saved successfully.");
             }
 
+            currentTier = tier;
             updateTierInfo(true);
             if (toggleSwitch) updatePopupUIEnabledState(toggleSwitch.checked);
           });

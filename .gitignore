@@ -1,3 +1,5 @@
-NoosAI_v3.0_PRO.zip
+*.zip
+dist/
 NoosAI_v3.0_PRO/
 .DS_Store
+.agents/

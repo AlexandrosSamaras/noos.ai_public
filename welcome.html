@@ -292,7 +292,7 @@
   <div class="container">
     <div class="header">
       <div class="badge">
-        <span class="badge-dot"></span> Noos.AI v3.2.1 Installed Successfully
+        <span class="badge-dot"></span> Noos.AI v3.3.1 Installed Successfully
       </div>
       <h1>Instant AI Understanding on Any Screen</h1>
       <p class="subtitle">No more copy-pasting into ChatGPT. Follow these 2 quick steps to activate your daily superpower.</p>
@@ -318,26 +318,26 @@
       </div>
     </div>
 
-    <!-- Step 2: The Magic Pointer Sandbox -->
+    <!-- Step 2: Live Interactive Sandbox (runs on https://noosai.co.uk so Chrome MV3 content scripts execute natively) -->
     <div class="step-card">
       <div class="step-header">
         <div class="step-number">2</div>
-        <div class="step-title">Test the Magic Pointer Right Now</div>
+        <div class="step-title">Test Magic Pointer (Alt+Drag) &amp; Ghost Writer (Alt+W) Live</div>
       </div>
       <p style="color: var(--text-muted); font-size: 0.95rem;">
-        You never need to open ChatGPT in a separate tab again. Test it live on the sample chart or text below:
+        Chrome blocks extensions from running inside internal <code>chrome-extension://</code> pages. Click below to open our 10-second live interactive sandbox where <strong>Alt+Drag Vision</strong>, <strong>Right-Click Explain</strong>, and <strong>Alt+W Voice-Cloned Ghost Writer</strong> work immediately:
       </p>
 
       <div class="sandbox-container">
         <div class="sandbox-hint">
-          HOLD 'ALT' &amp; DRAG A BOX OVER EITHER DEMO CARD BELOW:
+          10-SECOND INTERACTIVE SANDBOX ON NOOSAI.CO.UK:
         </div>
 
         <div class="sandbox-demo-grid">
           <!-- Demo 1: Visual Data -->
           <div class="demo-box">
-            <h4>Test Area A: Visual Chart</h4>
-            <p style="font-size: 0.8rem; color: #94a3b8;">Hold Alt + Drag around this chart to extract instant trends:</p>
+            <h4>Test A: Alt+Drag Visual Chart &rarr; Notion</h4>
+            <p style="font-size: 0.8rem; color: #94a3b8;">Draw a box over a live chart to extract instant takeaways and clip straight to Notion:</p>
             <svg class="chart-svg" viewBox="0 0 300 100">
               <defs>
                 <linearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -353,41 +353,50 @@
             </svg>
           </div>
 
-          <!-- Demo 2: Complex Text -->
+          <!-- Demo 2: Ghost Writer & Dense Text -->
           <div class="demo-box">
-            <h4>Test Area B: Dense Text</h4>
+            <h4>Test B: Alt+W Ghost Writer &amp; Right-Click</h4>
             <p>
-              "The epistemological boundary of multimodal transformer architectures relies heavily on latent spatial tokens. Cross-attention layers fuse pixel coordinate projections with semantic language embeddings to resolve localized contextual references."
+              Practice polishing a rough email draft in place with <strong>Alt+W</strong>, or right-clicking dense contract/research text to summarize, simplify, or share a brief link in 1 click.
             </p>
             <p style="font-size: 0.78rem; color: #38bdf8; margin-top: 8px;">
-              Hold Alt + Drag or Right-Click &rarr; "Explain This"
+              Works on any normal website (Gmail, LinkedIn, Docs, Notion &amp; our Sandbox)
             </p>
           </div>
+        </div>
+
+        <div style="margin-top: 20px; text-align: center;">
+          <button class="btn-primary" id="openSandboxBtn" style="padding: 13px 28px; font-size: 1rem;">
+            Launch Live Interactive Sandbox &rarr;
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- Step 3: Transparent Quota -->
+    <!-- Step 3: On-Demand Ghost Writer & BYOK -->
     <div class="step-card">
       <div class="step-header">
         <div class="step-number">3</div>
-        <div class="step-title">Your Daily Free Allowance</div>
+        <div class="step-title">On-Demand Ghost Writer (Alt+W) &amp; Local BYOK</div>
       </div>
-      <p style="color: var(--text-muted); font-size: 0.95rem;">
-        We believe in complete transparency. No surprises, no hidden credit cards:
+      <p style="color: var(--text-muted); font-size: 0.95rem; margin-bottom: 12px;">
+        Click inside any text box and press <strong>Alt+W</strong> to polish drafts, fix grammar, or reply in your cloned voice — with zero intrusive popups. Want unlimited local Gemini AI? Add your own API key in Options with our <strong>€39 one-time BYOK Solo</strong> plan.
       </p>
+      <div style="text-align: left;">
+        <button class="btn-primary" id="openOptionsWelcomeBtn" style="padding: 10px 22px; font-size: 0.95rem; margin-bottom: 14px;">Open Options &amp; BYOK Setup &rarr;</button>
+      </div>
       <div class="quota-box">
         <div class="quota-item">
           <div class="quota-item-val">10 / Day</div>
-          <div class="quota-item-lbl">Free Spatial AI Actions</div>
+          <div class="quota-item-lbl">Free Daily AI Actions</div>
         </div>
         <div class="quota-item">
-          <div class="quota-item-val">0€ / Free</div>
-          <div class="quota-item-lbl">No Credit Card Needed</div>
+          <div class="quota-item-val">€39 Once</div>
+          <div class="quota-item-lbl">BYOK Unlimited Local Gemini</div>
         </div>
         <div class="quota-item">
-          <div class="quota-item-val">Midnight</div>
-          <div class="quota-item-lbl">Automatic Daily Reset</div>
+          <div class="quota-item-val">€9.99/mo</div>
+          <div class="quota-item-lbl">Pro Annual (1,000 Studio / 200 Vision)</div>
         </div>
       </div>
     </div>

@@ -32,7 +32,17 @@
                             window.NoosLicensing.refreshQuota();
                         }
                     } else if (webKey && !extData?.licenseKey) {
-                        chrome.storage.sync.set({ licenseKey: webKey, isPremium: true });
+                        if (chrome?.runtime?.sendMessage) {
+                            chrome.runtime.sendMessage({ action: 'verifyLicenseKey', licenseKey: webKey }, (resp) => {
+                                if (resp && resp.success && resp.isPremium) {
+                                    chrome.storage.sync.set({
+                                        licenseKey: webKey,
+                                        isPremium: true,
+                                        licenseTier: resp.tier || 'pro'
+                                    });
+                                }
+                            });
+                        }
                     }
                 });
             }
@@ -65,6 +75,7 @@
     let launcherDismissed = false;
     let isExtensionEnabled = true;
     let isLiveHudAutoEnabled = true;
+    let currentLicenseTier = 'free';
 
     function closeLiveHud() {
         stopLiveHudSession(false);
@@ -76,10 +87,11 @@
     }
 
     if (chrome?.storage?.sync) {
-        chrome.storage.sync.get(['extensionEnabled', 'enableLiveHud'], (data) => {
+        chrome.storage.sync.get(['extensionEnabled', 'enableLiveHud', 'licenseTier'], (data) => {
             isExtensionEnabled = data?.extensionEnabled !== false;
             isLiveHudAutoEnabled = data?.enableLiveHud !== false;
-            if (!isExtensionEnabled || !isLiveHudAutoEnabled) {
+            currentLicenseTier = data?.licenseTier || 'free';
+            if (!isExtensionEnabled || !isLiveHudAutoEnabled || currentLicenseTier === 'byok') {
                 removeLauncherPill();
             }
             if (!isExtensionEnabled) {
@@ -88,6 +100,10 @@
         });
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== 'sync') return;
+            if (changes.licenseTier) {
+                currentLicenseTier = changes.licenseTier.newValue || 'free';
+                if (currentLicenseTier === 'byok') removeLauncherPill();
+            }
             if (changes.extensionEnabled) {
                 isExtensionEnabled = changes.extensionEnabled.newValue !== false;
                 if (!isExtensionEnabled) {
@@ -99,7 +115,7 @@
                 isLiveHudAutoEnabled = changes.enableLiveHud.newValue !== false;
                 if (!isLiveHudAutoEnabled) {
                     removeLauncherPill();
-                } else if (isExtensionEnabled && isActiveMeetingUrl() && !hudHost) {
+                } else if (isExtensionEnabled && currentLicenseTier !== 'byok' && isActiveMeetingUrl() && !hudHost) {
                     launcherDismissed = false;
                     showMeetingLauncherPill();
                 }
@@ -153,7 +169,7 @@
 
     // ─── 3. Unobtrusive Meeting Launcher Pill ────────────────────────────────
     function showMeetingLauncherPill() {
-        if (!isExtensionEnabled || !isLiveHudAutoEnabled || launcherDismissed || launcherHost || hudHost) return;
+        if (!isExtensionEnabled || !isLiveHudAutoEnabled || currentLicenseTier === 'byok' || launcherDismissed || launcherHost || hudHost) return;
 
         launcherHost = document.createElement('div');
         launcherHost.id = 'noosai-meeting-launcher-host';
@@ -531,6 +547,23 @@
         shadow.getElementById('startTabMicBtn').addEventListener('click', () => startHudCapture(false));
         shadow.getElementById('startMicOnlyBtn').addEventListener('click', () => startHudCapture(true));
         shadow.getElementById('hudEndBtn').addEventListener('click', () => stopLiveHudSession(true));
+
+        // Pre-warm Cloud Run instance quietly so WebSocket handshake avoids cold-start latency
+        if (chrome?.runtime?.sendMessage) {
+            chrome.runtime.sendMessage({ action: 'getQuotaStatus' }, () => {});
+        }
+        if (currentLicenseTier === 'byok') {
+            const eb = shadow.getElementById('hudErrorBanner');
+            eb.textContent = 'BYOK Solo uses local Gemini keys; Live Call HUD requires Hosted Pro (€9.99/mo) or Studio Team. ';
+            const upgradeLink = document.createElement('a');
+            upgradeLink.href = 'https://noosai.co.uk/#pricing';
+            upgradeLink.target = '_blank';
+            upgradeLink.rel = 'noopener noreferrer';
+            upgradeLink.style.color = '#00e5ff';
+            upgradeLink.textContent = 'Upgrade to Pro ↗';
+            eb.appendChild(upgradeLink);
+            eb.style.display = 'block';
+        }
     }
 
     async function startHudCapture(micOnly) {
@@ -657,11 +690,32 @@
                 } catch (e) {}
             };
 
-            ws.onclose = (ev) => {
-                if (ev.code === 1008 && shadow) {
-                    stopLiveHudSession(false);
+            ws.onerror = () => {
+                if (shadow) {
                     const eb = shadow.getElementById('hudErrorBanner');
-                    eb.innerHTML = `${ev.reason || 'Live preview limit reached.'} <a href="https://noosai.co.uk/#pricing" target="_blank" style="color:#00e5ff;">Upgrade Plan ↗</a>`;
+                    eb.textContent = 'Live connection error (backend may be waking up). Click Start to retry.';
+                    eb.style.display = 'block';
+                }
+            };
+
+            ws.onclose = (ev) => {
+                const wasManualClose = !ws;
+                if (wasManualClose) return;
+                stopLiveHudSession(false);
+                if (!shadow) return;
+                const eb = shadow.getElementById('hudErrorBanner');
+                if (ev.code === 1008) {
+                    eb.textContent = (ev.reason || 'Live preview limit reached.') + ' ';
+                    const upgradeLink = document.createElement('a');
+                    upgradeLink.href = 'https://noosai.co.uk/#pricing';
+                    upgradeLink.target = '_blank';
+                    upgradeLink.rel = 'noopener noreferrer';
+                    upgradeLink.style.color = '#00e5ff';
+                    upgradeLink.textContent = 'Upgrade Plan ↗';
+                    eb.appendChild(upgradeLink);
+                    eb.style.display = 'block';
+                } else if (ev.code !== 1000 && ev.code !== 1001) {
+                    eb.textContent = `Live stream interrupted (code ${ev.code}). Click Start to reconnect cleanly.`;
                     eb.style.display = 'block';
                 }
             };
@@ -822,14 +876,17 @@
         });
     }
 
-    // Poll URL on SPA meeting apps (Google Meet / Teams / Zoom) so joining a room surfaces the launcher pill
+    // Check meeting URL on load and SPA navigation events (no permanent 2s polling)
     let lastCheckedHref = '';
-    setInterval(() => {
+    function checkMeetingUrlChange() {
         if (window.location.href !== lastCheckedHref) {
             lastCheckedHref = window.location.href;
             if (isActiveMeetingUrl()) {
                 showMeetingLauncherPill();
             }
         }
-    }, 2000);
+    }
+    checkMeetingUrlChange();
+    window.addEventListener('popstate', checkMeetingUrlChange);
+    window.addEventListener('hashchange', checkMeetingUrlChange);
 })();
