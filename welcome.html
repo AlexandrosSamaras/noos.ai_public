@@ -3,14 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Welcome to Noos.AI — Your Spatial AI Copilot</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <title>Welcome to Noos.AI — Screen-to-Text AI &amp; Writing Style Rewriter</title>
   <style>
     :root {
-      --font-primary: 'Google Sans', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
-      --font-secondary: 'Google Sans', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-primary: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-secondary: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --primary-cyan: #00ffff;
       --secondary-blue: #0066ff;
       --bg-dark: #0f172a;
@@ -292,7 +289,7 @@
   <div class="container">
     <div class="header">
       <div class="badge">
-        <span class="badge-dot"></span> Noos.AI v3.3.1 Installed Successfully
+        <span class="badge-dot"></span> Noos.AI v3.4.0 Installed Successfully
       </div>
       <h1>Instant AI Understanding on Any Screen</h1>
       <p class="subtitle">No more copy-pasting into ChatGPT. Follow these 2 quick steps to activate your daily superpower.</p>
@@ -322,22 +319,22 @@
     <div class="step-card">
       <div class="step-header">
         <div class="step-number">2</div>
-        <div class="step-title">Test Magic Pointer (Alt+Drag) &amp; Ghost Writer (Alt+W) Live</div>
+        <div class="step-title">Test Magic Pointer (Alt+Drag) &amp; Writing Style Rewriter (Alt+W) Live</div>
       </div>
       <p style="color: var(--text-muted); font-size: 0.95rem;">
-        Chrome blocks extensions from running inside internal <code>chrome-extension://</code> pages. Click below to open our 10-second live interactive sandbox where <strong>Alt+Drag Vision</strong>, <strong>Right-Click Explain</strong>, and <strong>Alt+W Voice-Cloned Ghost Writer</strong> work immediately:
+        Chrome blocks extensions from running inside internal <code>chrome-extension://</code> pages. Click below to open our interactive sandbox where <strong>Alt+Drag Screen-to-Text AI</strong>, <strong>Right-Click Explain</strong>, and <strong>Alt+W Writing Style Rewriter</strong> work immediately (10 daily AI actions + Personal Writing Style preview included free; automatic style injection on rewrites unlocks on BYOK Solo or Pro):
       </p>
 
       <div class="sandbox-container">
         <div class="sandbox-hint">
-          10-SECOND INTERACTIVE SANDBOX ON NOOSAI.CO.UK:
+          INTERACTIVE SANDBOX ON NOOSAI.CO.UK:
         </div>
 
         <div class="sandbox-demo-grid">
           <!-- Demo 1: Visual Data -->
           <div class="demo-box">
-            <h4>Test A: Alt+Drag Visual Chart &rarr; Notion</h4>
-            <p style="font-size: 0.8rem; color: #94a3b8;">Draw a box over a live chart to extract instant takeaways and clip straight to Notion:</p>
+            <h4>Test A: Alt+Drag Screen-to-Text AI &rarr; Notion</h4>
+            <p style="font-size: 0.8rem; color: #94a3b8;">Draw a box over a live chart to extract structured text takeaways and export text blocks to Notion:</p>
             <svg class="chart-svg" viewBox="0 0 300 100">
               <defs>
                 <linearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -353,9 +350,9 @@
             </svg>
           </div>
 
-          <!-- Demo 2: Ghost Writer & Dense Text -->
+          <!-- Demo 2: Writing Style Rewriter & Dense Text -->
           <div class="demo-box">
-            <h4>Test B: Alt+W Ghost Writer &amp; Right-Click</h4>
+            <h4>Test B: Alt+W Writing Style Rewriter &amp; Right-Click</h4>
             <p>
               Practice polishing a rough email draft in place with <strong>Alt+W</strong>, or right-clicking dense contract/research text to summarize, simplify, or share a brief link in 1 click.
             </p>
@@ -373,14 +370,14 @@
       </div>
     </div>
 
-    <!-- Step 3: On-Demand Ghost Writer & BYOK -->
+    <!-- Step 3: On-Demand Writing Style Rewriter & BYOK -->
     <div class="step-card">
       <div class="step-header">
         <div class="step-number">3</div>
-        <div class="step-title">On-Demand Ghost Writer (Alt+W) &amp; Local BYOK</div>
+        <div class="step-title">On-Demand Writing Style Rewriter (Alt+W) &amp; BYOK Solo</div>
       </div>
       <p style="color: var(--text-muted); font-size: 0.95rem; margin-bottom: 12px;">
-        Click inside any text box and press <strong>Alt+W</strong> to polish drafts, fix grammar, or reply in your cloned voice — with zero intrusive popups. Want unlimited local Gemini AI? Add your own API key in Options with our <strong>€39 one-time BYOK Solo</strong> plan.
+        Click inside any text box and press <strong>Alt+W</strong> to polish drafts, fix grammar, or draft replies. Free tier includes 10 daily AI actions and a Personal Writing Style preview; automatic style injection on rewrites unlocks on Pro or <strong>€39 one-time BYOK Solo (Direct Gemini API)</strong>.
       </p>
       <div style="text-align: left;">
         <button class="btn-primary" id="openOptionsWelcomeBtn" style="padding: 10px 22px; font-size: 0.95rem; margin-bottom: 14px;">Open Options &amp; BYOK Setup &rarr;</button>
@@ -392,11 +389,11 @@
         </div>
         <div class="quota-item">
           <div class="quota-item-val">€39 Once</div>
-          <div class="quota-item-lbl">BYOK Unlimited Local Gemini</div>
+          <div class="quota-item-lbl">BYOK Solo (Direct Gemini API)</div>
         </div>
         <div class="quota-item">
-          <div class="quota-item-val">€9.99/mo</div>
-          <div class="quota-item-lbl">Pro Annual (1,000 Studio / 200 Vision)</div>
+          <div class="quota-item-val">€119.88/yr</div>
+          <div class="quota-item-lbl">Pro Annual (€9.99/mo eq.) or €12.99/mo</div>
         </div>
       </div>
     </div>

@@ -48,24 +48,31 @@ document.addEventListener("DOMContentLoaded", () => {
     const proValueTeaser = document.getElementById("proValueTeaser");
 
     sendMessageToBackground({ action: "getQuotaStatus" }, (res) => {
-      if (!res || !res.limits) return;
+      if (!res) return;
+      if (res.revoked) {
+        isPremium = false;
+        currentTier = 'free';
+        updateTierInfo(false);
+        return;
+      }
+      if (!res.limits) return;
       const tier = res.tier || currentTier;
       if (tier === "byok" || res.isByok) {
         if (usageCounter) {
-          usageCounter.textContent = "BYOK Solo · Unlimited Local Gemini";
+          usageCounter.textContent = "BYOK Solo · Direct Gemini API";
           usageCounter.style.display = "block";
           usageCounter.style.color = "var(--primary-cyan)";
         }
         if (quotaMeterBox) quotaMeterBox.style.display = "flex";
-        if (quotaMeterLabel) quotaMeterLabel.textContent = "BYOK Local Engine";
+        if (quotaMeterLabel) quotaMeterLabel.textContent = "BYOK Solo Engine";
         if (quotaMeterCount) {
-          quotaMeterCount.textContent = "Unlimited Local Calls";
+          quotaMeterCount.textContent = "Direct Gemini API";
           quotaMeterCount.style.color = "var(--primary-cyan)";
         }
         if (quotaProgressFill) quotaProgressFill.style.width = "100%";
         if (proValueTeaser) {
           proValueTeaser.style.display = "block";
-          proValueTeaser.textContent = "Direct Gemini API calls from your browser · Zero hosted caps";
+          proValueTeaser.textContent = "Direct Gemini API calls from your browser · Google limits & terms apply";
         }
         return;
       }
@@ -139,7 +146,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (tierInfo) tierInfo.textContent = currentTier === 'byok' ? "BYOK Solo" : "Premium Tier";
       if (usageCounter) {
         usageCounter.textContent = currentTier === 'byok'
-          ? "BYOK Solo · Unlimited Local Gemini"
+          ? "BYOK Solo · Direct Gemini API"
           : "Pro Plan Active";
         usageCounter.style.display = 'block';
         usageCounter.style.color = 'var(--primary-cyan)';
@@ -187,7 +194,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const versionEl = document.getElementById('extensionVersion');
     if (versionEl) {
-      const ver = chrome.runtime?.getManifest?.()?.version || '3.3.1';
+      const ver = chrome.runtime?.getManifest?.()?.version || '3.4.0';
       const label = currentTier === 'byok' ? 'BYOK' : (premiumStatus ? 'Pro' : 'Free');
       versionEl.textContent = `v${ver} ${label}`;
     }
@@ -265,7 +272,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // --- Load all settings on popup open ---
   chrome.storage.sync.get(
-    ["extensionEnabled", "isPremium", "licenseTier", "licenseKey", "userPersona", "customPersonas"], // [MODIFIED] Get custom personas
+    ["extensionEnabled", "isPremium", "licenseTier", "licenseKey", "licenseInvalid", "userPersona", "customPersonas"], // [MODIFIED] Get custom personas
     (data) => {
       // createTopBar(); // [REMOVED] Using static HTML
 
@@ -286,17 +293,19 @@ document.addEventListener("DOMContentLoaded", () => {
       currentTier = data.licenseTier || (isPremium ? 'pro' : 'free');
       updateTierInfo(isPremium);
 
-      // Auto-heal: If user has a licenseKey saved but isPremium is false, automatically verify and restore premium
-      if (!isPremium && data.licenseKey) {
+      // Auto-heal: If user has a licenseKey saved that wasn't marked invalid, verify and restore
+      if (!isPremium && data.licenseKey && !data.licenseInvalid) {
         console.log("Popup: License key detected without active premium flag. Attempting auto-restore...");
         sendMessageToBackground({ action: "verifyLicenseKey", licenseKey: data.licenseKey }, (response) => {
           if (response?.success && response?.isPremium) {
             const tier = response.tier || 'pro';
-            chrome.storage.sync.set({ isPremium: true, licenseTier: tier });
+            chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseInvalid: false, lastVerifiedAt: Date.now() });
             isPremium = true;
             currentTier = tier;
             updateTierInfo(true);
             console.log("Popup: Premium auto-restored successfully.");
+          } else if (response && !response.networkError) {
+            chrome.storage.sync.set({ isPremium: false, licenseTier: 'free', licenseInvalid: true });
           }
         });
       }
@@ -415,7 +424,7 @@ document.addEventListener("DOMContentLoaded", () => {
           licenseStatus.textContent = tier === 'byok' ? "BYOK Solo Activated!" : "Premium Activated!";
           licenseStatus.style.color = 'var(--primary-neon-blue)';
 
-          chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
+          chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseKey: key, licenseInvalid: false, lastVerifiedAt: Date.now(), useByokKey: tier === 'byok', totalFreeTierUsageCount: 0 }, () => {
             if (chrome.runtime.lastError) {
               console.error("Popup: CRITICAL: Failed to save premium status & license key:", chrome.runtime.lastError);
               licenseStatus.textContent = "Activated, but failed to save. Please retry.";
@@ -533,6 +542,86 @@ document.addEventListener("DOMContentLoaded", () => {
     openOptionsBtn.addEventListener('click', (e) => {
       e.preventDefault();
       chrome.runtime.openOptionsPage();
+    });
+  }
+
+  const manageBillingBtn = document.getElementById('manageBillingBtn');
+  const billingPortalStatus = document.getElementById('billingPortalStatus');
+  const BILLING_PORTAL_ENDPOINT = 'https://sentiment-analyzer-service-872183226779.us-central1.run.app/billing/portal';
+  const STRIPE_BILLING_LOGIN_URL = 'https://billing.stripe.com/p/login/dRmfZggqG89y2L83B5f7i00';
+
+  if (manageBillingBtn) {
+    manageBillingBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (billingPortalStatus) {
+        billingPortalStatus.textContent = '';
+        billingPortalStatus.classList.add('hidden');
+      }
+      const origText = manageBillingBtn.textContent;
+      manageBillingBtn.textContent = '...';
+      manageBillingBtn.style.pointerEvents = 'none';
+
+      chrome.storage.local.get(['proLicenseKey', 'licenseKey'], (localData) => {
+        chrome.storage.sync.get(['licenseKey', 'licenseInvalid'], async (syncData) => {
+          const savedKey = (syncData?.licenseKey && !syncData?.licenseInvalid)
+            ? String(syncData.licenseKey).trim()
+            : (localData?.proLicenseKey || localData?.licenseKey || '').trim();
+
+          if (!savedKey) {
+            manageBillingBtn.textContent = origText;
+            manageBillingBtn.style.pointerEvents = '';
+            chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+            return;
+          }
+
+          try {
+            const res = await fetch(BILLING_PORTAL_ENDPOINT, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-License-Key': savedKey
+              },
+              body: JSON.stringify({})
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (res.status === 200 && data?.url) {
+              chrome.tabs.create({ url: data.url });
+            } else if (res.status === 403) {
+              if (billingPortalStatus) {
+                billingPortalStatus.textContent = '';
+                const msgSpan = document.createElement('span');
+                msgSpan.textContent = data?.error || data?.details || 'Billing management is restricted to the workspace purchaser email.';
+                const loginLink = document.createElement('a');
+                loginLink.href = STRIPE_BILLING_LOGIN_URL;
+                loginLink.textContent = 'Stripe Billing Login →';
+                loginLink.style.display = 'inline-block';
+                loginLink.style.marginTop = '4px';
+                loginLink.style.color = '#00ffff';
+                loginLink.style.fontWeight = '600';
+                loginLink.style.textDecoration = 'underline';
+                loginLink.addEventListener('click', (ev) => {
+                  ev.preventDefault();
+                  chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+                });
+                billingPortalStatus.appendChild(msgSpan);
+                billingPortalStatus.appendChild(document.createElement('br'));
+                billingPortalStatus.appendChild(loginLink);
+                billingPortalStatus.classList.remove('hidden');
+              } else {
+                chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+              }
+            } else {
+              chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+            }
+          } catch (_) {
+            chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+          } finally {
+            manageBillingBtn.textContent = origText;
+            manageBillingBtn.style.pointerEvents = '';
+          }
+        });
+      });
     });
   }
 

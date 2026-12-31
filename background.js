@@ -1,4 +1,4 @@
-// background.js - v3.3.1 - BYOK Direct Gemini Engine, Server Verification, Cloud Sync & Cold-Start Resilience
+// background.js - v3.4.0 - BYOK Direct Gemini Engine, Server Verification, Cloud Sync & Cold-Start Resilience
 
 // --- Constants ---
 const BACKEND_BASE_URL = "https://sentiment-analyzer-service-872183226779.us-central1.run.app";
@@ -9,12 +9,14 @@ const BACKEND_REPORT_URL = `${BACKEND_BASE_URL}/report`;
 const BACKEND_USER_CONFIG_URL = `${BACKEND_BASE_URL}/user-config`;
 const BACKEND_RESEND_LICENSE_URL = `${BACKEND_BASE_URL}/license/resend`;
 const BACKEND_CHECKOUT_URL = `${BACKEND_BASE_URL}/checkout/create-session`;
-const BACKEND_PORTAL_URL = `${BACKEND_BASE_URL}/billing/portal`;
 const NOTION_API_URL_BASE = "https://api.notion.com/v1/blocks/";
 const NOTION_VERSION = "2022-06-28";
 const DEFAULT_BYOK_MODEL = "gemini-2.5-flash";
 const FALLBACK_BYOK_MODEL = "gemini-2.5-flash-lite";
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+const LICENSE_REVERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const DISABLED_DOMAINS = ["buy.stripe.com", "checkout.stripe.com"];
+let lastBackgroundReverifyAt = 0;
 
 // --- Context Menu IDs ---
 const CONTEXT_MENU_ID_SENTIMENT = "noosai_sentiment";
@@ -81,18 +83,35 @@ function resolvePersonaInstruction(persona, userVoiceStyle, allowVoiceStyle) {
 function loadCombinedSettings() {
     return new Promise((resolve) => {
         chrome.storage.sync.get(
-            ["isPremium", "licenseTier", "licenseKey", "userId", "userVoiceStyle", "userPersona"],
+            ["isPremium", "licenseTier", "licenseKey", "licenseInvalid", "lastVerifiedAt", "useByokKey", "userId", "userVoiceStyle", "userPersona"],
             (syncData) => {
                 if (chrome.runtime.lastError) {
                     resolve({ error: chrome.runtime.lastError.message });
                     return;
                 }
+                const licenseTier = syncData.licenseTier || (syncData.isPremium === true ? "pro" : "free");
+                const useByokKey = syncData.useByokKey === undefined
+                    ? (licenseTier === "byok")
+                    : (syncData.useByokKey === true);
+
+                // Re-verify stored license if >24h since last verification
+                if (syncData.licenseKey && !syncData.licenseInvalid) {
+                    const lastVerified = Number(syncData.lastVerifiedAt || 0);
+                    const now = Date.now();
+                    if ((!lastVerified || (now - lastVerified > LICENSE_REVERIFY_TTL_MS)) && (now - lastBackgroundReverifyAt > 60000)) {
+                        lastBackgroundReverifyAt = now;
+                        reverifyStoredLicense(syncData.licenseKey);
+                    }
+                }
+
                 chrome.storage.local.get(["geminiApiKey", "byokModel"], (localData) => {
                     const resolvedLocal = chrome.runtime.lastError ? {} : (localData || {});
                     resolve({
                         isPremium: syncData.isPremium === true,
-                        licenseTier: syncData.licenseTier || (syncData.isPremium === true ? "pro" : "free"),
+                        licenseTier,
                         licenseKey: syncData.licenseKey || null,
+                        licenseInvalid: syncData.licenseInvalid === true,
+                        useByokKey,
                         userId: syncData.userId || null,
                         userVoiceStyle: syncData.userVoiceStyle || null,
                         userPersona: syncData.userPersona || "default",
@@ -149,8 +168,8 @@ async function callGeminiDirect({ apiKey, model, parts, systemInstruction = "", 
             body: JSON.stringify(body)
         }, 30000, 1);
 
-        if (res.status === 404 && i < modelsToTry.length - 1) {
-            console.warn(`BG BYOK: Model ${targetModel} returned 404. Falling back to ${modelsToTry[i + 1]}...`);
+        if ((res.status === 404 || res.status === 429 || res.status === 503) && i < modelsToTry.length - 1) {
+            console.warn(`BG BYOK: Model ${targetModel} returned ${res.status}. Falling back to ${modelsToTry[i + 1]}...`);
             continue;
         }
 
@@ -174,7 +193,15 @@ async function callGeminiDirect({ apiKey, model, parts, systemInstruction = "", 
         if (!text) {
             throw new Error("Gemini returned an empty response.");
         }
-        return { text, modelUsed: targetModel };
+        const groundingChunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        const citations = groundingChunks
+            .map(chunk => ({
+                uri: chunk?.web?.uri || "",
+                title: chunk?.web?.title || ""
+            }))
+            .filter(c => c.uri && /^https?:\/\//i.test(c.uri));
+
+        return { text, modelUsed: targetModel, citations };
     }
 
     throw lastErr || new Error("Gemini API request failed.");
@@ -245,7 +272,7 @@ ${text}`;
     }
 
     parts = [{ text: prompt }];
-    const { text: out, modelUsed } = await callGeminiDirect({
+    const { text: out, modelUsed, citations } = await callGeminiDirect({
         apiKey,
         model,
         parts,
@@ -298,7 +325,7 @@ ${text}`;
         case "followUp": return { action: "followUp", followUpResult: out, aiLevel };
         case "search":
         default:
-            return { action: "search", searchResult: out, aiLevel };
+            return { action: "search", searchResult: out, citations, aiLevel };
     }
 }
 
@@ -325,7 +352,10 @@ function setupContextMenus() {
 async function pullCloudSettingsForLicense(licenseKey) {
     if (!licenseKey) return;
     try {
-        const res = await fetchWithTimeout(`${BACKEND_USER_CONFIG_URL}?licenseKey=${encodeURIComponent(licenseKey)}`, { method: "GET" }, 12000, 0);
+        const res = await fetchWithTimeout(BACKEND_USER_CONFIG_URL, {
+            method: "GET",
+            headers: { "X-License-Key": licenseKey }
+        }, 12000, 0);
         if (!res.ok) return;
         const data = await res.json().catch(() => ({}));
         if (data && data.notionPageId) {
@@ -340,22 +370,60 @@ async function pullCloudSettingsForLicense(licenseKey) {
 
 // --- Helper: Verify License Against Backend (No Secret Header) ---
 async function verifyLicenseWithServer(licenseKey) {
-    const res = await fetchWithTimeout(BACKEND_VERIFY_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ licenseKey })
-    }, 20000, 1);
+    try {
+        const res = await fetchWithTimeout(BACKEND_VERIFY_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ licenseKey })
+        }, 20000, 1);
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-        return { success: false, isPremium: false, message: data.message || `Verification failed (${res.status})` };
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            return {
+                success: false,
+                isPremium: false,
+                networkError: res.status >= 500,
+                message: data.message || `Verification failed (${res.status})`
+            };
+        }
+        if (data?.valid && data?.isPremium) {
+            pullCloudSettingsForLicense(licenseKey);
+            return { success: true, isPremium: true, tier: data.tier || "pro" };
+        }
+        return { success: false, isPremium: false, networkError: false, message: data.message || "Invalid Key" };
+    } catch (err) {
+        return { success: false, isPremium: false, networkError: true, message: err?.message || "Network error" };
     }
-    if (data?.valid && data?.isPremium) {
-        pullCloudSettingsForLicense(licenseKey);
-        return { success: true, isPremium: true, tier: data.tier || "pro" };
-    }
-    return { success: false, isPremium: false, message: data.message || "Invalid Key" };
 }
+
+async function reverifyStoredLicense(licenseKey) {
+    if (!licenseKey) return;
+    const result = await verifyLicenseWithServer(licenseKey);
+    if (result.success && result.isPremium) {
+        chrome.storage.sync.set({
+            isPremium: true,
+            licenseTier: result.tier || 'pro',
+            licenseInvalid: false,
+            lastVerifiedAt: Date.now()
+        });
+        console.log(`BG: Re-verified license key. Tier: ${result.tier || 'pro'}`);
+    } else if (!result.networkError) {
+        chrome.storage.sync.set({
+            isPremium: false,
+            licenseTier: 'free',
+            licenseInvalid: true
+        });
+        console.warn(`BG: License re-verification declined: ${result.message}`);
+    }
+}
+
+// Re-verify stored license on browser startup
+chrome.runtime.onStartup.addListener(() => {
+    chrome.storage.sync.get(["licenseKey", "licenseInvalid"], (data) => {
+        if (chrome.runtime.lastError || !data?.licenseKey || data.licenseInvalid) return;
+        reverifyStoredLicense(data.licenseKey);
+    });
+});
 
 // --- Initialization ---
 chrome.runtime.onInstalled.addListener((details) => {
@@ -368,8 +436,7 @@ chrome.runtime.onInstalled.addListener((details) => {
         'isPremium',
         'licenseTier',
         'licenseKey',
-        'enableNegativeAnimation',
-        'enablePositiveAnimation',
+        'licenseInvalid',
         'enableMagicPointer',
         'enableGhostWriter'
     ], (data) => {
@@ -380,8 +447,6 @@ chrome.runtime.onInstalled.addListener((details) => {
         }
         if (!data.userPersona) toSet.userPersona = 'default';
         if (data.extensionEnabled === undefined) toSet.extensionEnabled = true;
-        if (data.enableNegativeAnimation === undefined) toSet.enableNegativeAnimation = true;
-        if (data.enablePositiveAnimation === undefined) toSet.enablePositiveAnimation = true;
         if (data.enableMagicPointer === undefined) toSet.enableMagicPointer = true;
         if (data.enableGhostWriter === undefined) toSet.enableGhostWriter = true;
 
@@ -401,36 +466,31 @@ chrome.runtime.onInstalled.addListener((details) => {
         }
 
         // Re-verify any stored license key asynchronously against the server instead of blindly trusting it
-        if (data.licenseKey) {
-            verifyLicenseWithServer(data.licenseKey)
-                .then((result) => {
-                    if (result.success && result.isPremium) {
-                        chrome.storage.sync.set({ isPremium: true, licenseTier: result.tier || 'pro' });
-                        console.log(`BG: Re-verified license key on update. Tier: ${result.tier || 'pro'}`);
-                    } else {
-                        chrome.storage.sync.set({ isPremium: false, licenseTier: 'free' });
-                        console.warn(`BG: License re-verification declined: ${result.message}`);
-                    }
-                })
-                .catch((err) => {
-                    console.warn("BG: Could not re-verify license on update (offline/timeout):", err.message);
-                });
+        if (data.licenseKey && !data.licenseInvalid) {
+            reverifyStoredLicense(data.licenseKey);
         }
 
-        // Auto-inject core content scripts (NOT live_hud.js) into open tabs
+        // Auto-inject core content scripts (NOT live_hud.js) into open tabs, skipping restricted/disabled domains
         chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }, (tabs) => {
             if (!tabs) return;
             for (const tab of tabs) {
-                if (tab.id) {
-                    chrome.scripting.executeScript({
-                        target: { tabId: tab.id },
-                        files: ["content_utils.js", "content.js"]
-                    }).catch(() => {});
-                    chrome.scripting.insertCSS({
-                        target: { tabId: tab.id },
-                        files: ["content.css"]
-                    }).catch(() => {});
+                if (!tab.id || !tab.url) continue;
+                try {
+                    const parsedUrl = new URL(tab.url);
+                    if (DISABLED_DOMAINS.includes(parsedUrl.hostname) || parsedUrl.hostname === "chromewebstore.google.com") {
+                        continue;
+                    }
+                } catch (_) {
+                    continue;
                 }
+                chrome.scripting.executeScript({
+                    target: { tabId: tab.id },
+                    files: ["content_utils.js", "content.js"]
+                }).catch(() => {});
+                chrome.scripting.insertCSS({
+                    target: { tabId: tab.id },
+                    files: ["content.css"]
+                }).catch(() => {});
             }
         });
 
@@ -529,14 +589,14 @@ async function performAnalysisAction(tabId, textToAnalyze, action, position, opt
         return;
     }
 
-    const { isPremium, licenseTier, licenseKey: userLicenseKey, userVoiceStyle, geminiApiKey, byokModel } = settings;
+    const { isPremium, licenseTier, licenseKey: userLicenseKey, useByokKey, userVoiceStyle, geminiApiKey, byokModel } = settings;
     let userId = settings.userId;
     if (!userId) {
         userId = crypto.randomUUID();
         chrome.storage.sync.set({ userId });
     }
 
-    // BYOK guard: if user is on BYOK tier without a local Gemini key, prompt clearly
+    // BYOK guard: if user is on BYOK tier without a local Gemini key or toggle off, prompt clearly
     if (licenseTier === "byok" && !geminiApiKey) {
         chrome.tabs.sendMessage(tabId, {
             action: "showResult",
@@ -546,14 +606,23 @@ async function performAnalysisAction(tabId, textToAnalyze, action, position, opt
         }).catch(() => {});
         return;
     }
+    if (licenseTier === "byok" && !useByokKey) {
+        chrome.tabs.sendMessage(tabId, {
+            action: "showResult",
+            resultType: "error",
+            data: { error: "BYOK execution is disabled in Options. Enable 'Use My Local Gemini Key (BYOK)' in Noos.AI Options." },
+            position
+        }).catch(() => {});
+        return;
+    }
 
-    // Fix voice cloning paywall + combine with custom persona instead of overwriting it
+    // Fix writing-style paywall + combine with custom persona instead of overwriting it
     const isWritingAction = (action === 'rewrite' || action === 'followUp' || action === 'reply');
     const allowVoiceStyle = isPremium && isWritingAction;
     const finalPersona = resolvePersonaInstruction(persona, userVoiceStyle, allowVoiceStyle);
 
-    // Direct Browser BYOK Path (for any paid user with a local Gemini API key)
-    if (isPremium && geminiApiKey) {
+    // Direct Browser BYOK Path (for paid users with a local Gemini key AND useByokKey enabled)
+    if (isPremium && geminiApiKey && useByokKey) {
         try {
             const data = await runByokAnalysis({
                 apiKey: geminiApiKey,
@@ -617,7 +686,7 @@ async function performAnalysisAction(tabId, textToAnalyze, action, position, opt
                     if (response.status === 402 || response.status === 403) {
                         return response.json().then(errData => {
                             if (response.status === 403) {
-                                chrome.storage.sync.set({ isPremium: false, licenseTier: 'free' });
+                                chrome.storage.sync.set({ isPremium: false, licenseTier: 'free', licenseInvalid: true });
                             }
                             throw new Error(errData.details || "Daily limit reached.");
                         });
@@ -772,7 +841,7 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
         return true;
     }
 
-    if (request.message === "updateState" || request.message === "updateAnimationSetting" || request.message === "updateMagicPointerSetting" || request.message === "updateGhostWriterSetting") {
+    if (request.message === "updateState" || request.message === "updateMagicPointerSetting" || request.message === "updateGhostWriterSetting") {
         chrome.tabs.query({}, (tabs) => {
             tabs.forEach(tab => {
                 if (tab.id) chrome.tabs.sendMessage(tab.id, request).catch(() => {});
@@ -785,7 +854,7 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
         const key = (request.licenseKey || "").trim();
         verifyLicenseWithServer(key)
             .then(result => sendResponse(result))
-            .catch(error => sendResponse({ success: false, message: error?.message || "Verify failed" }));
+            .catch(error => sendResponse({ success: false, networkError: true, message: error?.message || "Verify failed" }));
         return true;
     }
 
@@ -828,27 +897,6 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
         return true;
     }
 
-    if (request.action === "openBillingPortal") {
-        chrome.storage.sync.get(["licenseKey"], (settings) => {
-            const licenseKey = settings.licenseKey || "";
-            if (!licenseKey) {
-                sendResponse({ success: true, url: "https://billing.stripe.com/p/login/7sIdUUabQ2n79y0cMM" });
-                return;
-            }
-            fetchWithTimeout(BACKEND_PORTAL_URL, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ licenseKey })
-            }, 20000, 1)
-                .then(async res => {
-                    const data = await res.json().catch(() => ({}));
-                    sendResponse({ success: true, url: data.url || "https://billing.stripe.com/p/login/7sIdUUabQ2n79y0cMM" });
-                })
-                .catch(() => sendResponse({ success: true, url: "https://billing.stripe.com/p/login/7sIdUUabQ2n79y0cMM" }));
-        });
-        return true;
-    }
-
     if (request.action === "summarizePage") {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
             if (!chrome.runtime.lastError && tabs && tabs[0]?.id) {
@@ -877,42 +925,66 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
     }
 
     if (request.action === "translateExistingText") {
-        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-            if (chrome.runtime.lastError || !tabs || !tabs[0]?.id) return;
+        const targetTabId = sender?.tab?.id;
+        const dispatchTranslate = (tabId) => {
+            if (!tabId) return;
             chrome.storage.sync.get("userPersona", (data) => {
-                performAnalysisAction(tabs[0].id, request.textToTranslate, "translate", { type: "panelAction" }, {
+                performAnalysisAction(tabId, request.textToTranslate, "translate", { type: "panelAction" }, {
                     targetLanguage: request.targetLanguage,
                     persona: data.userPersona || "default"
                 });
             });
-        });
+        };
+        if (targetTabId) {
+            dispatchTranslate(targetTabId);
+        } else {
+            chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+                if (!chrome.runtime.lastError && tabs?.[0]?.id) dispatchTranslate(tabs[0].id);
+            });
+        }
         return false;
     }
 
     if (request.action === "summarizeExistingText") {
-        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-            if (chrome.runtime.lastError || !tabs || !tabs[0]?.id) return;
+        const targetTabId = sender?.tab?.id;
+        const dispatchSummarize = (tabId) => {
+            if (!tabId) return;
             chrome.storage.sync.get("userPersona", (data) => {
-                performAnalysisAction(tabs[0].id, request.textToSummarize, "summarize", { type: "panelAction" }, {
+                performAnalysisAction(tabId, request.textToSummarize, "summarize", { type: "panelAction" }, {
                     targetLanguage: request.targetLanguage || "auto",
                     persona: data.userPersona || "default"
                 });
             });
-        });
+        };
+        if (targetTabId) {
+            dispatchSummarize(targetTabId);
+        } else {
+            chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+                if (!chrome.runtime.lastError && tabs?.[0]?.id) dispatchSummarize(tabs[0].id);
+            });
+        }
         return false;
     }
 
     if (request.action === "performFollowUp") {
-        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-            if (chrome.runtime.lastError || !tabs || !tabs[0]?.id) return;
+        const targetTabId = sender?.tab?.id;
+        const dispatchFollowUp = (tabId) => {
+            if (!tabId) return;
             chrome.storage.sync.get("userPersona", (data) => {
-                performAnalysisAction(tabs[0].id, request.context, "followUp", { type: "panelAction" }, {
+                performAnalysisAction(tabId, request.context, "followUp", { type: "panelAction" }, {
                     targetLanguage: request.targetLanguage || "auto",
                     followUpPrompt: request.prompt,
                     persona: data.userPersona || "default"
                 });
             });
-        });
+        };
+        if (targetTabId) {
+            dispatchFollowUp(targetTabId);
+        } else {
+            chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+                if (!chrome.runtime.lastError && tabs?.[0]?.id) dispatchFollowUp(tabs[0].id);
+            });
+        }
         return false;
     }
 
@@ -922,7 +994,7 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
                 sendResponse({ success: false, error: "Error loading settings." });
                 return;
             }
-            const { isPremium, licenseTier, licenseKey: userLicenseKey, userPersona, userVoiceStyle, geminiApiKey, byokModel } = settings;
+            const { isPremium, licenseTier, licenseKey: userLicenseKey, useByokKey, userPersona, userVoiceStyle, geminiApiKey, byokModel } = settings;
             let userId = settings.userId;
             if (!userId) {
                 userId = crypto.randomUUID();
@@ -931,18 +1003,27 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
 
             const isVoiceAnalysisPreview = !!(request.prompt && request.prompt.includes("Analyze the writing style"));
 
-            if (!isVoiceAnalysisPreview && licenseTier === "byok" && !geminiApiKey) {
-                sendResponse({ success: false, error: "BYOK setup required: Paste your Google Gemini API key in Noos.AI Options." });
+            if (licenseTier === "byok" && !geminiApiKey) {
+                sendResponse({
+                    success: false,
+                    error: isVoiceAnalysisPreview
+                        ? "BYOK setup required: Enter your Google Gemini API key in Noos.AI Options first to analyze your writing style."
+                        : "BYOK setup required: Paste your Google Gemini API key in Noos.AI Options."
+                });
+                return;
+            }
+            if (!isVoiceAnalysisPreview && licenseTier === "byok" && !useByokKey) {
+                sendResponse({ success: false, error: "BYOK execution is disabled in Options. Enable 'Use My Local Gemini Key (BYOK)' in Noos.AI Options." });
                 return;
             }
 
-            // Allow Voice DNA preview prompt on Free tier; gate actual voice cloning activation to paid tiers
+            // Allow Personal Writing Style preview prompt on Free tier; gate automatic style injection to paid tiers
             const finalPersona = isVoiceAnalysisPreview
                 ? "default"
                 : resolvePersonaInstruction(userPersona, userVoiceStyle, isPremium);
 
-            // Direct Browser BYOK Path
-            if (isPremium && geminiApiKey) {
+            // Direct Browser BYOK Path (also used for style analysis preview when a BYOK key is active/entered)
+            if (geminiApiKey && ((isPremium && useByokKey) || (isVoiceAnalysisPreview && (licenseTier === "byok" || useByokKey)))) {
                 try {
                     const out = await runByokAnalysis({
                         apiKey: geminiApiKey,
@@ -980,7 +1061,7 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
                 .then(async response => {
                     const data = await response.json().catch(() => ({}));
                     if (response.status === 403) {
-                        chrome.storage.sync.set({ isPremium: false, licenseTier: 'free' });
+                        chrome.storage.sync.set({ isPremium: false, licenseTier: 'free', licenseInvalid: true });
                     }
                     if (!response.ok || data.error) {
                         sendResponse({ success: false, error: data.details || data.error || `Error (${response.status})` });
@@ -1008,12 +1089,14 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
     }
 
     if (request.action === "magicPointerCapture") {
+        const targetTabId = sender?.tab?.id;
         chrome.tabs.captureVisibleTab(null, { format: "png" }, (dataUrl) => {
+            if (!targetTabId) return;
             if (chrome.runtime.lastError) {
-                chrome.tabs.sendMessage(sender.tab.id, { action: "magicPointerResponse", error: chrome.runtime.lastError.message }).catch(() => {});
+                chrome.tabs.sendMessage(targetTabId, { action: "magicPointerResponse", error: chrome.runtime.lastError.message }).catch(() => {});
                 return;
             }
-            chrome.tabs.sendMessage(sender.tab.id, {
+            chrome.tabs.sendMessage(targetTabId, {
                 action: "magicPointerCaptureData",
                 dataUrl,
                 coords: request.coords,
@@ -1023,16 +1106,19 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
                 customPrompt: request.customPrompt
             }).catch(() => {});
         });
-        return true;
+        sendResponse({ ok: true });
+        return false;
     }
 
     if (request.action === "magicPointerPayload") {
+        const targetTabId = sender?.tab?.id;
         loadCombinedSettings().then(async (settings) => {
+            if (!targetTabId) return;
             if (settings.error) {
-                chrome.tabs.sendMessage(sender.tab.id, { action: "magicPointerResponse", error: "Error loading settings." }).catch(() => {});
+                chrome.tabs.sendMessage(targetTabId, { action: "magicPointerResponse", error: "Error loading settings." }).catch(() => {});
                 return;
             }
-            const { isPremium, licenseTier, licenseKey: userLicenseKey, userPersona, geminiApiKey, byokModel } = settings;
+            const { isPremium, licenseTier, licenseKey: userLicenseKey, useByokKey, userPersona, geminiApiKey, byokModel } = settings;
             let userId = settings.userId;
             if (!userId) {
                 userId = crypto.randomUUID();
@@ -1040,15 +1126,22 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
             }
 
             if (licenseTier === "byok" && !geminiApiKey) {
-                chrome.tabs.sendMessage(sender.tab.id, {
+                chrome.tabs.sendMessage(targetTabId, {
                     action: "magicPointerResponse",
                     error: "BYOK setup required: Paste your Google Gemini API key in Noos.AI Options."
                 }).catch(() => {});
                 return;
             }
+            if (licenseTier === "byok" && !useByokKey) {
+                chrome.tabs.sendMessage(targetTabId, {
+                    action: "magicPointerResponse",
+                    error: "BYOK execution is disabled in Options. Enable 'Use My Local Gemini Key (BYOK)' in Noos.AI Options."
+                }).catch(() => {});
+                return;
+            }
 
             // Direct Browser BYOK Path
-            if (isPremium && geminiApiKey) {
+            if (isPremium && geminiApiKey && useByokKey) {
                 try {
                     const out = await runByokAnalysis({
                         apiKey: geminiApiKey,
@@ -1060,9 +1153,9 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
                         customPrompt: request.customPrompt || null,
                         isSelection: !!request.isSelection
                     });
-                    chrome.tabs.sendMessage(sender.tab.id, { action: "magicPointerResponse", result: out }).catch(() => {});
+                    chrome.tabs.sendMessage(targetTabId, { action: "magicPointerResponse", result: out }).catch(() => {});
                 } catch (err) {
-                    chrome.tabs.sendMessage(sender.tab.id, { action: "magicPointerResponse", error: `Gemini BYOK Error: ${err.message}` }).catch(() => {});
+                    chrome.tabs.sendMessage(targetTabId, { action: "magicPointerResponse", error: `Gemini BYOK Error: ${err.message}` }).catch(() => {});
                 }
                 return;
             }
@@ -1088,19 +1181,20 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
                 .then(async res => {
                     const data = await res.json().catch(() => ({}));
                     if (res.status === 403) {
-                        chrome.storage.sync.set({ isPremium: false, licenseTier: 'free' });
+                        chrome.storage.sync.set({ isPremium: false, licenseTier: 'free', licenseInvalid: true });
                     }
                     if (!res.ok || data.error) {
-                        chrome.tabs.sendMessage(sender.tab.id, { action: "magicPointerResponse", error: data.details || data.error || `Server Error (${res.status})` }).catch(() => {});
+                        chrome.tabs.sendMessage(targetTabId, { action: "magicPointerResponse", error: data.details || data.error || `Server Error (${res.status})` }).catch(() => {});
                     } else {
-                        chrome.tabs.sendMessage(sender.tab.id, { action: "magicPointerResponse", result: data }).catch(() => {});
+                        chrome.tabs.sendMessage(targetTabId, { action: "magicPointerResponse", result: data }).catch(() => {});
                     }
                 })
                 .catch(err => {
-                    chrome.tabs.sendMessage(sender.tab.id, { action: "magicPointerResponse", error: err.message }).catch(() => {});
+                    chrome.tabs.sendMessage(targetTabId, { action: "magicPointerResponse", error: err.message }).catch(() => {});
                 });
         });
-        return true;
+        sendResponse({ ok: true });
+        return false;
     }
 
     if (request.action === "getQuotaStatus") {
@@ -1113,11 +1207,25 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
             const isPremium = settings.isPremium === true;
             const localTier = settings.licenseTier || (isPremium ? "pro" : "free");
             const licenseKey = isPremium ? (settings.licenseKey || "") : "";
-            const url = `${BACKEND_QUOTA_URL}?userId=${encodeURIComponent(userId)}${licenseKey ? `&licenseKey=${encodeURIComponent(licenseKey)}` : ""}`;
+            const url = `${BACKEND_QUOTA_URL}?userId=${encodeURIComponent(userId)}`;
+            const headers = licenseKey ? { "X-License-Key": licenseKey } : {};
 
-            fetchWithTimeout(url, { method: "GET" }, 15000, 1)
-                .then(res => res.json())
-                .then(data => {
+            fetchWithTimeout(url, { method: "GET", headers }, 15000, 1)
+                .then(async res => {
+                    if (res.status === 403) {
+                        chrome.storage.sync.set({ isPremium: false, licenseTier: 'free', licenseInvalid: true });
+                        sendResponse({
+                            success: false,
+                            revoked: true,
+                            tier: 'free',
+                            isByok: false,
+                            limits: { studioActions: 10, magicPointer: 10 },
+                            usage: { studioActions: 0, magicPointer: 0 },
+                            remaining: { studioActions: 10, magicPointer: 10 }
+                        });
+                        return;
+                    }
+                    const data = await res.json().catch(() => ({}));
                     const tier = data.tier || localTier;
                     sendResponse({
                         success: true,
@@ -1143,26 +1251,56 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
     }
 
     if (request.action === "createShareReport") {
-        chrome.storage.sync.get(["userId"], (settings) => {
-            const userId = settings.userId || "anonymous";
-            fetchWithTimeout(BACKEND_REPORT_URL, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ reportData: request.reportData, userId })
-            }, 20000, 1)
-                .then(res => res.json())
-                .then(data => {
-                    if (data && data.success && data.reportId) {
-                        sendResponse({
-                            success: true,
-                            reportId: data.reportId,
-                            publicUrl: `https://noosai.co.uk/app/report.html?id=${data.reportId}`
-                        });
-                    } else {
-                        sendResponse({ success: false, error: data.error || "Could not create shareable report." });
-                    }
-                })
-                .catch(err => sendResponse({ success: false, error: err.message || "Network error creating share link." }));
+        chrome.storage.sync.get(["userId", "licenseKey", "isPremium", "licenseInvalid"], (settings) => {
+            chrome.storage.local.get(["proLicenseKey", "userId", "noosReportDeleteTokens"], (localData) => {
+                let userId = settings.userId || localData?.userId;
+                if (!userId) {
+                    userId = crypto.randomUUID();
+                    chrome.storage.sync.set({ userId });
+                }
+                const licenseKey = (settings.isPremium && !settings.licenseInvalid && settings.licenseKey)
+                    ? String(settings.licenseKey).trim()
+                    : (localData?.proLicenseKey ? String(localData.proLicenseKey).trim() : "");
+                const headers = { "Content-Type": "application/json" };
+                if (licenseKey) {
+                    headers["X-License-Key"] = licenseKey;
+                }
+
+                fetchWithTimeout(BACKEND_REPORT_URL, {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({ reportData: request.reportData, userId })
+                }, 20000, 1)
+                    .then(res => res.json())
+                    .then(data => {
+                        const reportId = data?.reportId || data?.id;
+                        if (data && data.success && reportId) {
+                            if (data.deleteToken) {
+                                const existingMap = (localData && typeof localData.noosReportDeleteTokens === "object" && !Array.isArray(localData.noosReportDeleteTokens) && localData.noosReportDeleteTokens) || {};
+                                const nextMap = { ...existingMap };
+                                delete nextMap[reportId];
+                                nextMap[reportId] = data.deleteToken;
+                                const keys = Object.keys(nextMap);
+                                if (keys.length > 50) {
+                                    for (const oldKey of keys.slice(0, keys.length - 50)) {
+                                        delete nextMap[oldKey];
+                                    }
+                                }
+                                chrome.storage.local.set({ noosReportDeleteTokens: nextMap });
+                            }
+                            const publicUrl = data.publicUrl || `https://noosai.co.uk/app/report.html?id=${encodeURIComponent(reportId)}`;
+                            sendResponse({
+                                success: true,
+                                reportId,
+                                deleteToken: data.deleteToken || undefined,
+                                publicUrl
+                            });
+                        } else {
+                            sendResponse({ success: false, error: data?.error || "Could not create shareable report." });
+                        }
+                    })
+                    .catch(err => sendResponse({ success: false, error: err.message || "Network error creating share link." }));
+            });
         });
         return true;
     }

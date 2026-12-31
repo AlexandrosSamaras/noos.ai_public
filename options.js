@@ -1,12 +1,11 @@
-// options.js - v3.3.0 - License Activation, Recovery, Local BYOK & Notion URL Auto-Parser
+// options.js - v3.4.0 - License Activation, Recovery, BYOK Solo & Notion URL Auto-Parser
 
 document.addEventListener('DOMContentLoaded', () => {
   // --- Get Elements ---
-  const negAnimCheckbox = document.getElementById('enableNegativeAnimationOptions');
-  const posAnimCheckbox = document.getElementById('enablePositiveAnimationOptions');
   const magicPointerCheckbox = document.getElementById('enableMagicPointerOptions');
   const ghostWriterCheckbox = document.getElementById('enableGhostWriterOptions');
   const liveHudCheckbox = document.getElementById('enableLiveHudOptions');
+  const useByokKeyCheckbox = document.getElementById('useByokKeyOptions');
   const notionApiKeyInput = document.getElementById('notionApiKey');
   const notionPageIdInput = document.getElementById('notionPageId');
   const notionPageIdHint = document.getElementById('notionPageIdHint');
@@ -63,11 +62,13 @@ document.addEventListener('DOMContentLoaded', () => {
   function extractNotionPageId(raw) {
     const val = (raw || '').trim();
     if (!val) return '';
-    // Match 32 hex chars (with or without hyphens) anywhere in the URL or string
-    const compactMatch = val.match(/[a-fA-F0-9]{32}/);
-    if (compactMatch) return compactMatch[0].toLowerCase();
-    const uuidMatch = val.match(/[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}/);
-    if (uuidMatch) return uuidMatch[0].replace(/-/g, '').toLowerCase();
+    const pParamMatch = val.match(/[?&]p=([a-fA-F0-9]{32}|[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})/);
+    if (pParamMatch) return pParamMatch[1].replace(/-/g, '').toLowerCase();
+    // Match 32 hex chars (taking the last match so workspace/database IDs earlier in URL don't shadow ?p= or final page ID)
+    const compactMatches = val.match(/[a-fA-F0-9]{32}/g);
+    if (compactMatches && compactMatches.length > 0) return compactMatches[compactMatches.length - 1].toLowerCase();
+    const uuidMatches = val.match(/[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}/g);
+    if (uuidMatches && uuidMatches.length > 0) return uuidMatches[uuidMatches.length - 1].replace(/-/g, '').toLowerCase();
     return val;
   }
 
@@ -81,21 +82,21 @@ document.addEventListener('DOMContentLoaded', () => {
         optionsPlanBadge.classList.add('pro-active');
       }
       if (currentTier === 'byok') {
-        if (optionsPlanTitle) optionsPlanTitle.textContent = 'BYOK Solo Active — Unlimited Local Gemini AI';
-        if (optionsPlanDesc) optionsPlanDesc.textContent = 'Run unlimited local AI directly from your browser using your Gemini API key (stored in chrome.storage.local), with Voice Cloning, Unlimited Custom Personas, and Cloud Sync.';
+        if (optionsPlanTitle) optionsPlanTitle.textContent = 'BYOK Solo Active — Direct Gemini API';
+        if (optionsPlanDesc) optionsPlanDesc.textContent = 'Browser actions call Google\'s cloud Gemini API directly from your browser using your own API key (stored in chrome.storage.local; Google rate limits and billing apply), with Personal Writing Style & Unlimited Custom Personas (Chrome Sync).';
       } else if (currentTier === 'verifier_pro') {
         if (optionsPlanTitle) optionsPlanTitle.textContent = 'Verifier Pro Plan Active';
-        if (optionsPlanDesc) optionsPlanDesc.textContent = '1,000 Studio & Rewrite actions/mo, 200 Vision captures/mo, 2,500 Verify actions/mo, 50 Search Grounding/mo, Voice Cloning & Cloud Sync active.';
+        if (optionsPlanDesc) optionsPlanDesc.textContent = '1,000 Studio & Rewrite actions/mo, 200 Vision captures/mo, 2,500 Verify actions/mo, 50 Search Grounding/mo, Personal Writing Style & Chrome Sync active.';
       } else if (currentTier === 'studio_team') {
         if (optionsPlanTitle) optionsPlanTitle.textContent = 'Studio Team Plan Active';
-        if (optionsPlanDesc) optionsPlanDesc.textContent = '5,000 Studio & Rewrite actions/mo, 1,000 Vision captures/mo, 5,000 Verify actions/mo, 20 Live Cockpit sessions/mo, Voice Cloning & Cloud Sync active.';
+        if (optionsPlanDesc) optionsPlanDesc.textContent = '5,000 Studio & Rewrite actions/mo, 1,000 Vision captures/mo, 5,000 Verify actions/mo, 20 Meeting Assistant sessions/mo, Personal Writing Style & Chrome Sync active.';
       } else {
-        if (optionsPlanTitle) optionsPlanTitle.textContent = 'Pro Access & Cloud Sync Active';
-        if (optionsPlanDesc) optionsPlanDesc.textContent = '1,000 Studio & Rewrite actions/mo, 200 Vision captures/mo, 30 Search Grounding/mo, Voice Cloning & Cloud Sync active — or add a local Gemini key below for Unlimited local AI.';
+        if (optionsPlanTitle) optionsPlanTitle.textContent = 'Pro Plan Active';
+        if (optionsPlanDesc) optionsPlanDesc.textContent = '1,000 Studio & Rewrite actions/mo, 200 Vision captures/mo, 30 Search Grounding/mo, Personal Writing Style & Chrome Sync active — or optionally enable your own Gemini key below.';
       }
       if (optionsUpgradeBtn) optionsUpgradeBtn.classList.add('hidden');
       if (byokFreeLockBanner) byokFreeLockBanner.classList.add('hidden');
-      if (personaLimitBadge) personaLimitBadge.textContent = 'Unlimited Cloud Sync';
+      if (personaLimitBadge) personaLimitBadge.textContent = 'Unlimited · Chrome Sync (Browser Profile)';
       if (personaProUpsell) personaProUpsell.classList.add('hidden');
       if (voiceProLockNotice) voiceProLockNotice.classList.add('hidden');
     } else {
@@ -103,11 +104,11 @@ document.addEventListener('DOMContentLoaded', () => {
         optionsPlanBadge.textContent = 'FREE PLAN';
         optionsPlanBadge.classList.remove('pro-active');
       }
-      if (optionsPlanTitle) optionsPlanTitle.textContent = 'Upgrade for Voice Cloning, Cloud Sync & Higher Limits';
-      if (optionsPlanDesc) optionsPlanDesc.textContent = 'You get 10 daily AI actions + 1 custom persona free. Upgrade to Pro (from €9.99/mo) for 1,000 Studio & Rewrite actions/mo, 200 Vision captures/mo — or Unlimited local AI with BYOK (€39 one-time).';
+      if (optionsPlanTitle) optionsPlanTitle.textContent = 'Upgrade for Personal Writing Style, Higher Limits & Notion Sync';
+      if (optionsPlanDesc) optionsPlanDesc.textContent = 'You get 10 daily AI actions + 1 custom persona free. Upgrade to Pro Annual — €119.88/yr (€9.99/mo eq.) or Pro Monthly (€12.99/mo) for 1,000 Studio & Rewrite actions/mo and 200 Vision captures/mo — or BYOK Solo (€39 one-time, Direct Gemini API).';
       if (optionsUpgradeBtn) optionsUpgradeBtn.classList.remove('hidden');
       if (byokFreeLockBanner) byokFreeLockBanner.classList.remove('hidden');
-      if (personaLimitBadge) personaLimitBadge.textContent = '1 Free / Unlimited Paid';
+      if (personaLimitBadge) personaLimitBadge.textContent = '1 Free / Unlimited Paid · Chrome Sync';
       if (customPersonas.length >= 1 && personaProUpsell) {
         personaProUpsell.classList.remove('hidden');
       }
@@ -117,7 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- Load Settings ---
   function loadSettings() {
     chrome.storage.sync.get(
-      ['enableNegativeAnimation', 'enablePositiveAnimation', 'enableMagicPointer', 'enableGhostWriter', 'enableLiveHud', 'notionApiKey', 'notionPageId', 'customPersonas', 'isPremium', 'licenseTier', 'licenseKey', 'userVoiceStyle'],
+      ['enableMagicPointer', 'enableGhostWriter', 'enableLiveHud', 'useByokKey', 'notionApiKey', 'notionPageId', 'customPersonas', 'isPremium', 'licenseTier', 'licenseKey', 'userVoiceStyle'],
       (data) => {
         if (chrome.runtime.lastError) {
           if (statusEl) {
@@ -133,14 +134,19 @@ document.addEventListener('DOMContentLoaded', () => {
           licenseKeyInputOptions.value = data.licenseKey;
         }
 
-        if (negAnimCheckbox) negAnimCheckbox.checked = data.enableNegativeAnimation !== false;
-        if (posAnimCheckbox) posAnimCheckbox.checked = data.enablePositiveAnimation !== false;
         if (magicPointerCheckbox) magicPointerCheckbox.checked = data.enableMagicPointer !== false;
         if (ghostWriterCheckbox) ghostWriterCheckbox.checked = data.enableGhostWriter !== false;
         if (liveHudCheckbox) {
           liveHudCheckbox.checked = data.enableLiveHud !== false;
           liveHudCheckbox.addEventListener('change', () => {
             chrome.storage.sync.set({ enableLiveHud: liveHudCheckbox.checked });
+          });
+        }
+        if (useByokKeyCheckbox) {
+          const defaultUseByok = data.useByokKey === undefined ? (currentTier === 'byok') : (data.useByokKey === true);
+          useByokKeyCheckbox.checked = defaultUseByok;
+          useByokKeyCheckbox.addEventListener('change', () => {
+            chrome.storage.sync.set({ useByokKey: useByokKeyCheckbox.checked });
           });
         }
 
@@ -178,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
     notionPageIdInput.addEventListener('input', () => {
-      if (notionPageIdInput.value.includes('notion.so')) {
+      if (notionPageIdInput.value.includes('notion.so') || notionPageIdInput.value.includes('notion.site')) {
         const parsed = extractNotionPageId(notionPageIdInput.value);
         if (parsed && parsed.length === 32) {
           notionPageIdInput.value = parsed;
@@ -212,9 +218,19 @@ document.addEventListener('DOMContentLoaded', () => {
         activateLicenseButtonOptions.textContent = 'Activate Key';
         if (res && res.success && res.isPremium) {
           const tier = res.tier || 'pro';
-          chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
+          const nextUseByok = tier === 'byok' ? true : (useByokKeyCheckbox ? useByokKeyCheckbox.checked : false);
+          chrome.storage.sync.set({
+            isPremium: true,
+            licenseTier: tier,
+            licenseKey: key,
+            licenseInvalid: false,
+            lastVerifiedAt: Date.now(),
+            useByokKey: nextUseByok,
+            totalFreeTierUsageCount: 0
+          }, () => {
             isPremiumUser = true;
             currentTier = tier;
+            if (useByokKeyCheckbox) useByokKeyCheckbox.checked = nextUseByok;
             updatePlanUI();
             if (licenseStatusOptions) {
               licenseStatusOptions.textContent = `${TIER_LABELS[tier] || 'Plan'} activated successfully!`;
@@ -222,6 +238,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           });
         } else if (licenseStatusOptions) {
+          if (res && !res.networkError) {
+            chrome.storage.sync.set({ isPremium: false, licenseTier: 'free', licenseInvalid: true });
+            isPremiumUser = false;
+            currentTier = 'free';
+            updatePlanUI();
+          }
           licenseStatusOptions.textContent = res?.message || 'Invalid or inactive license key.';
           licenseStatusOptions.style.color = '#f87171';
         }
@@ -266,8 +288,11 @@ document.addEventListener('DOMContentLoaded', () => {
             byokStatusOptions.textContent = 'Local Gemini key cleared. Extension will use hosted backend.';
             byokStatusOptions.style.color = '#00ffff';
           } else if (!isPremiumUser) {
-            byokStatusOptions.textContent = 'Key saved locally, but direct BYOK execution requires a €39 One-Time BYOK (or Pro) license. Until activated, requests use your 10/day free hosted quota.';
+            byokStatusOptions.textContent = 'Key saved locally, but direct BYOK execution requires a €39 One-Time BYOK Solo (or Pro) license. Until activated, requests use your 10/day free hosted quota.';
             byokStatusOptions.style.color = '#f59e0b';
+          } else if (useByokKeyCheckbox && !useByokKeyCheckbox.checked) {
+            byokStatusOptions.textContent = 'Key saved locally. Enable "Use My Local Gemini Key (BYOK)" above if you want browser actions to bypass your hosted quota and call Google Gemini directly.';
+            byokStatusOptions.style.color = '#00ffff';
           } else {
             byokStatusOptions.textContent = `Saved locally! Direct BYOK calls will use ${byokModel} (fallback: gemini-2.5-flash-lite).`;
             byokStatusOptions.style.color = '#00ffff';
@@ -295,7 +320,7 @@ document.addEventListener('DOMContentLoaded', () => {
       buyByokLicenseButton.textContent = 'Opening Stripe Checkout...';
       chrome.runtime.sendMessage({ action: 'createCheckoutSession', plan: 'byok' }, (res) => {
         buyByokLicenseButton.disabled = false;
-        buyByokLicenseButton.textContent = 'Buy €39 One-Time BYOK License';
+        buyByokLicenseButton.textContent = 'Buy €39 One-Time BYOK Solo';
         if (res && res.success && res.url) {
           window.open(res.url, '_blank', 'noopener,noreferrer');
         } else {
@@ -320,6 +345,81 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
           window.open('https://noosai.co.uk/#pricing', '_blank', 'noopener,noreferrer');
         }
+      });
+    });
+  }
+
+  const manageBillingBtnOptions = document.getElementById('manageBillingBtnOptions');
+  const billingPortalStatusOptions = document.getElementById('billingPortalStatusOptions');
+  const BILLING_PORTAL_ENDPOINT = 'https://sentiment-analyzer-service-872183226779.us-central1.run.app/billing/portal';
+  const STRIPE_BILLING_LOGIN_URL = 'https://billing.stripe.com/p/login/dRmfZggqG89y2L83B5f7i00';
+
+  if (manageBillingBtnOptions) {
+    manageBillingBtnOptions.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (billingPortalStatusOptions) {
+        billingPortalStatusOptions.textContent = '';
+        billingPortalStatusOptions.classList.add('hidden');
+      }
+      const origText = manageBillingBtnOptions.textContent;
+      manageBillingBtnOptions.textContent = 'Opening Billing...';
+      manageBillingBtnOptions.style.pointerEvents = 'none';
+
+      chrome.storage.local.get(['proLicenseKey', 'licenseKey'], (localData) => {
+        chrome.storage.sync.get(['licenseKey', 'licenseInvalid'], async (syncData) => {
+          const savedKey = (syncData?.licenseKey && !syncData?.licenseInvalid)
+            ? String(syncData.licenseKey).trim()
+            : (localData?.proLicenseKey || localData?.licenseKey || '').trim();
+
+          if (!savedKey) {
+            manageBillingBtnOptions.textContent = origText;
+            manageBillingBtnOptions.style.pointerEvents = '';
+            chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+            return;
+          }
+
+          try {
+            const res = await fetch(BILLING_PORTAL_ENDPOINT, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-License-Key': savedKey
+              },
+              body: JSON.stringify({})
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (res.status === 200 && data?.url) {
+              chrome.tabs.create({ url: data.url });
+            } else if (res.status === 403) {
+              if (billingPortalStatusOptions) {
+                billingPortalStatusOptions.textContent = '';
+                const msgSpan = document.createElement('span');
+                msgSpan.textContent = data?.error || data?.details || 'Billing management is restricted to the workspace purchaser email.';
+                const loginLink = document.createElement('a');
+                loginLink.href = STRIPE_BILLING_LOGIN_URL;
+                loginLink.className = 'upgrade-cta-small';
+                loginLink.textContent = 'Stripe Billing Login →';
+                loginLink.addEventListener('click', (ev) => {
+                  ev.preventDefault();
+                  chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+                });
+                billingPortalStatusOptions.appendChild(msgSpan);
+                billingPortalStatusOptions.appendChild(loginLink);
+                billingPortalStatusOptions.classList.remove('hidden');
+              } else {
+                chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+              }
+            } else {
+              chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+            }
+          } catch (_) {
+            chrome.tabs.create({ url: STRIPE_BILLING_LOGIN_URL });
+          } finally {
+            manageBillingBtnOptions.textContent = origText;
+            manageBillingBtnOptions.style.pointerEvents = '';
+          }
+        });
       });
     });
   }
@@ -365,7 +465,7 @@ document.addEventListener('DOMContentLoaded', () => {
         personaProUpsell.classList.remove('hidden');
         personaProUpsell.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
-      if (confirm("Free Plan includes 1 Custom Persona.\n\nUpgrade to Pro (from €9.99/mo) or BYOK (€39 one-time) to create Unlimited Custom Personas!\n\nWould you like to view plans now?")) {
+      if (confirm("Free Plan includes 1 Custom Persona.\n\nUpgrade to Pro Annual (€119.88/yr, €9.99/mo eq.), Pro Monthly (€12.99/mo), or BYOK Solo (€39 one-time) to create Unlimited Custom Personas via Chrome Sync!\n\nWould you like to view plans now?")) {
         window.open('https://noosai.co.uk/#pricing', '_blank');
       }
       return;
@@ -429,12 +529,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const s3 = document.getElementById('voiceSample3').value;
 
       if (!s1 && !s2 && !s3) {
-        alert("Please provide at least one writing sample to analyze your writing DNA.");
+        alert("Please provide at least one writing sample to analyze your writing style.");
         return;
       }
 
       const samples = [s1, s2, s3].filter(s => s && s.trim().length > 0).join("\n---\n");
-      analyzeVoiceButton.textContent = "Analyzing Your Writing DNA...";
+      analyzeVoiceButton.textContent = "Analyzing Writing Style...";
       analyzeVoiceButton.disabled = true;
 
       chrome.runtime.sendMessage({
@@ -442,7 +542,7 @@ document.addEventListener('DOMContentLoaded', () => {
         text: samples,
         prompt: "Analyze the writing style of the following text samples. Output a concise set of instructions (max 50 words) that describe the tone, sentence structure, and vocabulary, starting with 'You write with...'. Do not include the samples in the output."
       }, (response) => {
-        analyzeVoiceButton.textContent = "Analyze & Train My Voice";
+        analyzeVoiceButton.textContent = "Analyze Writing Style";
         analyzeVoiceButton.disabled = false;
 
         if (response && response.success && response.rewrittenText) {
@@ -450,7 +550,7 @@ document.addEventListener('DOMContentLoaded', () => {
           chrome.storage.sync.set({ userVoiceStyle: style }, () => {
             showVoiceStyle(style);
             if (isPremiumUser) {
-              alert("Voice DNA analyzed and activated across Ghost Writer (Alt+W) & Rewriter!");
+              alert("Personal Writing Style analyzed and activated across Writing Style Rewriter (Alt+W)!");
             } else if (voiceProLockNotice) {
               voiceProLockNotice.classList.remove('hidden');
             }
@@ -515,11 +615,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const settingsToSave = {
-      enableNegativeAnimation: negAnimCheckbox ? negAnimCheckbox.checked : true,
-      enablePositiveAnimation: posAnimCheckbox ? posAnimCheckbox.checked : true,
       enableMagicPointer: magicPointerCheckbox ? magicPointerCheckbox.checked : true,
       enableGhostWriter: ghostWriterCheckbox ? ghostWriterCheckbox.checked : true,
       enableLiveHud: liveHudCheckbox ? liveHudCheckbox.checked : true,
+      useByokKey: useByokKeyCheckbox ? useByokKeyCheckbox.checked : (currentTier === 'byok'),
       notionApiKey: notionApiKeyInput ? notionApiKeyInput.value.trim() : '',
       notionPageId: cleanPageId
     };
@@ -529,7 +628,7 @@ document.addEventListener('DOMContentLoaded', () => {
         statusEl.textContent = "Error saving settings.";
         statusEl.style.color = "#dc3545";
       } else {
-        statusEl.textContent = isPremiumUser ? "Settings saved & cloud synced!" : "Settings saved locally!";
+        statusEl.textContent = isPremiumUser ? "Settings saved & synced!" : "Settings saved locally!";
         statusEl.style.color = "#00ffff";
 
         if (isPremiumUser) {
@@ -540,8 +639,6 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         }
 
-        chrome.runtime.sendMessage({ message: "updateAnimationSetting", setting: "negative", enabled: settingsToSave.enableNegativeAnimation });
-        chrome.runtime.sendMessage({ message: "updateAnimationSetting", setting: "positive", enabled: settingsToSave.enablePositiveAnimation });
         chrome.runtime.sendMessage({ message: "updateMagicPointerSetting", enabled: settingsToSave.enableMagicPointer });
         chrome.runtime.sendMessage({ message: "updateGhostWriterSetting", enabled: settingsToSave.enableGhostWriter });
       }
@@ -566,7 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (saveButton) saveButton.addEventListener('click', saveSettings);
-  [negAnimCheckbox, posAnimCheckbox, magicPointerCheckbox, ghostWriterCheckbox].forEach(cb => {
+  [magicPointerCheckbox, ghostWriterCheckbox].forEach(cb => {
     if (cb) cb.addEventListener('change', saveSettings);
   });
   if (addPersonaButton) addPersonaButton.addEventListener('click', addPersona);

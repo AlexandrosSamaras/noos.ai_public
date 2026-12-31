@@ -4,9 +4,6 @@
 <head>
   <meta charset="UTF-8">
   <title>Noos.AI Options</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="options.css">
 </head>
 
@@ -18,14 +15,16 @@
     <div class="plan-banner-content">
       <div class="plan-banner-text">
         <span id="optionsPlanBadge" class="plan-badge-pill">FREE PLAN</span>
-        <h3 id="optionsPlanTitle" style="margin: 6px 0 4px 0;">Upgrade for Voice Cloning, Cloud Sync &amp; Higher Limits</h3>
-        <p id="optionsPlanDesc" class="note" style="margin: 0;">You get 10 daily AI actions + 1 custom persona free. Upgrade to Pro (from €9.99/mo) for 1,000 Studio &amp; Rewrite actions/mo, 200 Vision captures/mo — or grab <strong>€39 One-Time BYOK</strong> for unlimited local Gemini AI.</p>
+        <h3 id="optionsPlanTitle" style="margin: 6px 0 4px 0;">Upgrade for Personal Writing Style, Higher Limits &amp; Notion Sync</h3>
+        <p id="optionsPlanDesc" class="note" style="margin: 0;">You get 10 daily AI actions + 1 custom persona free. Upgrade to Pro Annual — €119.88/yr (€9.99/mo eq.) or Pro Monthly (€12.99/mo) for 1,000 Studio &amp; Rewrite actions/mo and 200 Vision captures/mo — or grab <strong>€39 One-Time BYOK Solo (Direct Gemini API)</strong>.</p>
       </div>
       <div class="plan-banner-actions">
-        <a id="optionsUpgradeBtn" href="https://noosai.co.uk/#pricing" target="_blank" rel="noopener noreferrer" class="upgrade-cta-btn">Upgrade to Pro (from €9.99/mo)</a>
+        <a id="optionsUpgradeBtn" href="https://noosai.co.uk/#pricing" target="_blank" rel="noopener noreferrer" class="upgrade-cta-btn">Pro Annual — €119.88/yr (€9.99/mo eq.)</a>
         <a href="https://noosai.co.uk/app/" target="_blank" rel="noopener noreferrer" class="studio-cta-link">Open Web Studio &rarr;</a>
+        <a id="manageBillingBtnOptions" href="https://billing.stripe.com/p/login/dRmfZggqG89y2L83B5f7i00" target="_blank" rel="noopener noreferrer" class="studio-cta-link">Manage Billing &rarr;</a>
       </div>
     </div>
+    <div id="billingPortalStatusOptions" class="pro-upsell-inline hidden" style="margin-top: 14px; margin-bottom: 0;"></div>
   </div>
 
   <!-- License Activation & Instant Key Recovery -->
@@ -50,14 +49,31 @@
     </div>
   </div>
 
-  <!-- Bring Your Own Gemini Key (BYOK) -->
+  <!-- BYOK Solo (Direct Gemini API) -->
   <div class="option-group">
-    <h2>Bring Your Own Gemini Key (BYOK) <span class="feature-tag-pill">Stored Locally Only</span></h2>
+    <h2>BYOK Solo (Direct Gemini API) <span class="feature-tag-pill">Key Stored Locally Only</span></h2>
     <p class="note">
-      Run Noos.AI directly from your browser against your own Google Gemini API key — zero hosted usage caps! Your key is stored strictly in <code>chrome.storage.local</code> and is never sent to our servers. Get a key from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.
+      Run browser actions directly against Google's cloud Gemini API using your own API key from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.
     </p>
 
-    <label for="geminiApiKeyInput">Google Gemini API Key (Local Only)</label>
+    <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 0.88em; line-height: 1.5; color: #fde68a;">
+      <strong>BYOK Disclosure:</strong>
+      <ul style="margin: 6px 0 0 18px; padding: 0;">
+        <li>Your Gemini API key is stored in <code>chrome.storage.local</code> and calls Google's cloud API (<code>generativelanguage.googleapis.com</code>) directly from your browser.</li>
+        <li>Usage is subject to your Google AI Studio rate limits, billing (note: Google Search grounding carries separate Google fees, e.g. ~$35/1,000 queries on paid keys), and data terms (Google's free-tier API may be used by Google for product improvement/human review).</li>
+        <li>BYOK Solo excludes Hosted Web Studio, Hosted Vision, and Meeting Assistant sessions.</li>
+      </ul>
+    </div>
+
+    <div class="toggle-container animation-toggle" style="margin-bottom: 14px;">
+      <span class="toggle-label-small">Use My Local Gemini Key (BYOK) for Browser Actions</span>
+      <label class="switch small-switch">
+        <input type="checkbox" id="useByokKeyOptions">
+        <span class="slider round"></span>
+      </label>
+    </div>
+
+    <label for="geminiApiKeyInput">Google Gemini API Key (Stored in chrome.storage.local)</label>
     <input type="password" id="geminiApiKeyInput" placeholder="AIzaSy...">
 
     <label for="byokModelSelect">BYOK Gemini Model</label>
@@ -67,52 +83,38 @@
     </select>
 
     <div id="byokFreeLockBanner" class="pro-upsell-inline hidden" style="margin-bottom: 12px;">
-      <span><strong>BYOK License Required to Run Locally:</strong> You can save your Gemini key now, but direct browser BYOK execution activates once you unlock a <strong>€39 One-Time BYOK</strong> (or Pro) license.</span>
+      <span><strong>BYOK License Required to Run Directly:</strong> You can save your Gemini key now, but direct browser BYOK execution activates once you unlock a <strong>€39 One-Time BYOK Solo</strong> (or Pro) license.</span>
     </div>
 
     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
       <button id="saveByokButton" type="button">Save Local Gemini Key</button>
       <button id="clearByokButton" type="button" class="small-button danger">Clear Local Key</button>
-      <button id="buyByokLicenseButton" type="button" class="small-button" style="background: rgba(0, 255, 255, 0.14); border: 1px solid rgba(0, 255, 255, 0.5); color: #00ffff;">Buy €39 One-Time BYOK License</button>
+      <button id="buyByokLicenseButton" type="button" class="small-button" style="background: rgba(0, 255, 255, 0.14); border: 1px solid rgba(0, 255, 255, 0.5); color: #00ffff;">Buy €39 One-Time BYOK Solo</button>
     </div>
     <div id="byokStatusOptions" class="note" style="margin-top: 8px; min-height: 18px;"></div>
   </div>
 
   <div class="option-group">
-    <h2>In-Page Features &amp; Visual Settings</h2>
+    <h2>In-Page Features &amp; Settings</h2>
     <div class="settings-section" id="animationTogglesContainerOptions">
       <div class="toggle-container animation-toggle">
-        <span class="toggle-label-small">Enable In-Call Live HUD Auto-Prompt (Google Meet, Teams &amp; Zoom)</span>
+        <span class="toggle-label-small">Enable Meeting Assistant Auto-Prompt (Google Meet, Teams &amp; Zoom)</span>
         <label class="switch small-switch">
           <input type="checkbox" id="enableLiveHudOptions" checked>
           <span class="slider round"></span>
         </label>
       </div>
       <div class="toggle-container animation-toggle">
-        <span class="toggle-label-small">Enable On-Demand Ghost Writer (Press Alt+W inside any text box)</span>
+        <span class="toggle-label-small">Enable Writing Style Rewriter (Press Alt+W inside any text box)</span>
         <label class="switch small-switch">
           <input type="checkbox" id="enableGhostWriterOptions" checked>
           <span class="slider round"></span>
         </label>
       </div>
       <div class="toggle-container animation-toggle">
-        <span class="toggle-label-small">Enable Magic Pointer (Alt+Drag Vision Analysis)</span>
+        <span class="toggle-label-small">Enable Magic Pointer (Alt+Drag Screen-to-Text AI)</span>
         <label class="switch small-switch">
           <input type="checkbox" id="enableMagicPointerOptions" checked>
-          <span class="slider round"></span>
-        </label>
-      </div>
-      <div class="toggle-container animation-toggle">
-        <span class="toggle-label-small">Negative Shake Effect</span>
-        <label class="switch small-switch">
-          <input type="checkbox" id="enableNegativeAnimationOptions" checked>
-          <span class="slider round"></span>
-        </label>
-      </div>
-      <div class="toggle-container animation-toggle">
-        <span class="toggle-label-small">Positive Confetti Effect</span>
-        <label class="switch small-switch">
-          <input type="checkbox" id="enablePositiveAnimationOptions" checked>
           <span class="slider round"></span>
         </label>
       </div>
@@ -121,9 +123,9 @@
 
   <!-- NOTION INTEGRATION SECTION -->
   <div class="option-group">
-    <h2>1-Click Notion Integration <span class="feature-tag-pill">Cloud Synced</span></h2>
+    <h2>1-Click Notion Export <span class="feature-tag-pill">Optional Encrypted Sync (Paid)</span></h2>
     <p class="note">
-      Export any AI analysis, Vision capture, or chart breakdown directly to your Notion workspace in 1 click. Paste either the <strong>full Notion page URL</strong> (we auto-extract the Page ID) or the 32-character ID. Get your "Internal Integration Token" from <a
+      Export structured text takeaways from any AI analysis or screen selection to your Notion workspace in 1 click. Paste either the <strong>full Notion page URL</strong> (we auto-extract the Page ID) or the 32-character ID. Get your "Internal Integration Token" from <a
         href="https://www.notion.so/my-integrations" target="_blank" rel="noopener noreferrer">notion.so/my-integrations</a>.
     </p>
 
@@ -137,15 +139,15 @@
 
   <!-- CUSTOM PERSONA MANAGER -->
   <div class="option-group">
-    <h2>My Custom Personas <span id="personaLimitBadge" class="feature-tag-pill">1 Free / Unlimited Paid</span></h2>
+    <h2>My Custom Personas <span id="personaLimitBadge" class="feature-tag-pill">1 Free / Unlimited Paid · Chrome Sync</span></h2>
     <p class="note">
-      Create custom AI personas to tailor analysis and Ghost Writer responses to your exact workflow. Free users can create <strong>1 custom persona</strong>; Pro and BYOK users unlock <strong>Unlimited Custom Personas</strong>.
+      Create custom AI personas to tailor analysis and Writing Style Rewriter responses to your workflow (stored &amp; synced via Chrome Sync across your browser profile). Free users can create <strong>1 custom persona</strong>; Pro and BYOK Solo users unlock <strong>Unlimited Custom Personas</strong>.
     </p>
     <div id="customPersonasContainer">
       <!-- Custom personas will be dynamically added here -->
     </div>
     <div id="personaProUpsell" class="pro-upsell-inline hidden">
-      <span><strong>Want Unlimited Custom Personas + Cloud Sync?</strong> Upgrade to Pro (from €9.99/mo) or BYOK (€39 one-time) to create unlimited role-specific AI personas.</span>
+      <span><strong>Want Unlimited Custom Personas?</strong> Upgrade to Pro Annual (€119.88/yr, €9.99/mo eq.), Pro Monthly (€12.99/mo), or BYOK Solo (€39 one-time) to create unlimited role-specific AI personas via Chrome Sync.</span>
       <a href="https://noosai.co.uk/#pricing" target="_blank" rel="noopener noreferrer" class="upgrade-cta-small">Unlock Paid Plans &rarr;</a>
     </div>
     <div id="addPersonaForm">
@@ -159,11 +161,11 @@
     </div>
   </div>
 
-  <!-- Train Your Voice Section -->
+  <!-- Personal Writing Style Section -->
   <div class="option-group">
-    <h2>Train Your AI Voice Clone <span class="feature-tag-pill pro-pill">PRO / BYOK FEATURE (Free Preview)</span></h2>
+    <h2>Personal Writing Style <span class="feature-tag-pill pro-pill">PRO / BYOK FEATURE (Free Preview)</span></h2>
     <p class="note">
-      Teach Noos.AI's Ghost Writer and Rewriter to write <em>exactly</em> like you. Paste 1–3 samples of your writing below. <strong>Free users can test and preview their AI voice analysis for free!</strong> Activating your cloned voice across all websites requires Pro or BYOK.
+      Analyzes 1–3 writing samples into a short style prompt (up to 50 words) appended to your Writing Style Rewriter (Alt+W) requests on paid plans. <strong>Free users can test and preview their writing style analysis for free!</strong> Automatic style injection across websites unlocks on BYOK Solo or Pro.
     </p>
 
     <label for="voiceSample1">Sample 1 (e.g., an email you sent):</label>
@@ -175,16 +177,16 @@
     <label for="voiceSample3">Sample 3 (e.g., a post or memo):</label>
     <textarea id="voiceSample3" rows="3" placeholder="Paste one more sample..."></textarea>
 
-    <button id="analyzeVoiceButton">Analyze &amp; Train My Voice</button>
+    <button id="analyzeVoiceButton">Analyze Writing Style</button>
 
     <div id="voiceAnalysisResult" class="hidden">
-      <h3>Your Detected Writing DNA:</h3>
+      <h3>Your Personal Writing Style Prompt:</h3>
       <div id="voiceStyleContainer">
         <p id="detectedStyleText">Analysis pending...</p>
         <textarea id="detectedStyleEdit" class="hidden" rows="4" style="width: 100%; margin-bottom: 10px;"></textarea>
       </div>
       <div id="voiceProLockNotice" class="pro-upsell-inline hidden" style="margin-top: 12px;">
-        <span><strong>Your Voice DNA is ready!</strong> Upgrade to Pro (from €9.99/mo) or BYOK (€39 one-time) to activate this voice clone inside Ghost Writer (Alt+W) across Gmail, LinkedIn, X, and Slack.</span>
+        <span><strong>Your Personal Writing Style prompt is ready!</strong> Upgrade to Pro Annual (€119.88/yr, €9.99/mo eq.), Pro Monthly (€12.99/mo), or BYOK Solo (€39 one-time) to automatically inject it into Writing Style Rewriter (Alt+W) across Gmail, LinkedIn, X, and Slack.</span>
         <a href="https://noosai.co.uk/#pricing" target="_blank" rel="noopener noreferrer" class="upgrade-cta-small">Activate Now &rarr;</a>
       </div>
       <div class="voice-controls" style="margin-top: 10px; display: flex; gap: 10px;">

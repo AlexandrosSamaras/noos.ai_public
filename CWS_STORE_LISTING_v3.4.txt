@@ -1,0 +1,72 @@
+NOOS.AI v3.4.0 — CHROME WEB STORE LISTING
+========================================
+
+NAME (<= 75 chars):
+Noos.AI: Screen-to-Text AI, Writing Style Rewriter & Notion Export
+
+SHORT DESCRIPTION (<= 132 chars):
+10 free daily AI actions. Alt+Drag screen-to-text AI to Notion, Alt+W Writing Style Rewriter, Custom Personas & Shareable Briefs.
+
+CATEGORY:
+Productivity
+
+LANGUAGE:
+English
+
+FULL DESCRIPTION:
+Stop copy-pasting text and screenshots into separate browser tabs. Noos.AI brings screen-to-text AI analysis, writing style rewriting, custom personas, and 1-click Notion text export right inside Chrome.
+
+KEY FEATURES (v3.4.0):
+
+1. Alt+Drag Screen-to-Text AI & Notion Export (Magic Pointer)
+Hold Alt and drag a box around any chart, slide, table, or dense paragraph on your screen. Noos.AI analyzes the cropped screen region and exports structured plain-text takeaways directly as text blocks to your Notion page in 1 click (supports pasting full Notion page URLs to extract the 32-character Page ID).
+
+2. On-Demand Writing Style Rewriter (Press Alt+W / Option+W)
+Click inside any text box and press Alt+W (Option+W on Mac) to:
+- Polish rough drafts using your Personal Writing Style prompt
+- Fix grammar, spelling, and tone
+- Make messages concise and direct
+- Draft replies or expand bullet points
+Standard input/textarea fields update in place; rich/canvas editors copy the rewritten result to your clipboard.
+
+3. Personal Writing Style + Custom Personas
+Analyze 1–3 writing samples into a concise style prompt (up to 50 words) appended to rewrites on paid plans (free preview available). Combine with Custom Personas (1 free custom persona included; unlimited on paid plans, synced across your Chrome browser profile via Chrome Sync).
+
+4. Shareable Briefs & Instant Export
+Turn summaries, sentiment analyses, keyword extractions, or screen-to-text analyses into a downloadable .txt file, email draft, Notion text blocks, or an optional 90-day public shareable brief link (page URLs are omitted by default).
+
+5. Browser Meeting Assistant (Google Meet, Teams & Zoom)
+Optional meeting assistant on supported meeting domains. Requires explicit user confirmation that all call participants have been informed and any legally required consent has been obtained before capturing or streaming audio.
+
+6. BYOK Solo (€39 One-Time — Direct Gemini API)
+Plug your own Google Gemini API key into Options (stored in chrome.storage.local). Browser actions call Google's cloud API (generativelanguage.googleapis.com) directly from your browser.
+Important BYOK disclosures:
+- Subject to your Google AI Studio rate limits, billing (note: Google Search grounding carries separate Google fees on paid keys), and Google API data terms (free-tier keys may be used by Google for product improvement/review).
+- BYOK Solo excludes Hosted Web Studio, Hosted Vision quotas, and Meeting Assistant sessions.
+
+COMPANION WEB APP NOTE:
+The Pre-Send Policy Verifier is a companion web application at https://noosai.co.uk/app/verifier.html and is not embedded inside the Chrome extension.
+
+DATA HANDLING & PRIVACY DISCLOSURE:
+- What is sent: When you trigger an action, Noos.AI sends your selected text, cropped screen region image, active tab URL/title and nearby DOM attributes (or microphone/tab audio strictly when you start the Meeting Assistant after confirming participant consent).
+- Where it is processed: Hosted requests are processed on US-hosted Google Cloud Run & Firestore (us-central1) and Google Gemini API. BYOK requests go directly from your browser to Google's Gemini API (generativelanguage.googleapis.com).
+- Notion & Cloud Sync: Exporting to Notion sends plain-text blocks to api.notion.com. Paid users can optionally save encrypted Notion settings in Firestore.
+- No third-party font requests on webpages: Extension UI uses native system fonts only.
+
+TRANSPARENT PRICING & QUOTAS:
+- Free Plan (€0): 10 daily AI actions, 1 custom persona, free Personal Writing Style preview, no credit card required
+- BYOK Solo (€39 one-time): Direct Gemini API calls from your browser using your own key, Personal Writing Style, Unlimited custom personas (Chrome Sync) — excludes Hosted Web Studio, Hosted Vision, and Meeting Assistant
+- Pro Monthly (€12.99/mo) or Pro Annual (€119.88/yr upfront, €9.99/mo eq.): 1,000 Studio & Rewrite actions/mo, 200 Vision captures/mo, 30 Search Grounding/mo, 250 Web Verifier actions/mo, 3 Meeting Assistant sessions/mo, Personal Writing Style & optional encrypted Notion settings sync
+- Verifier Pro (€29/mo): Pro limits plus 2,500 Web Verifier actions/mo and 50 Search Grounding/mo
+- Studio Team (€49/seat/mo): Pooled workspace key with 5,000 Studio & Rewrite actions/mo, 1,000 Vision captures/mo, 5,000 Web Verifier actions/mo, 20 Meeting Assistant sessions/mo
+
+SUPPORT & LINKS:
+Website: https://noosai.co.uk
+Interactive Sandbox: https://noosai.co.uk/app/sandbox.html
+Policy Verifier (Web App): https://noosai.co.uk/app/verifier.html
+Pricing: https://noosai.co.uk/#pricing
+Web Studio: https://noosai.co.uk/app/
+Privacy Policy: https://noosai.co.uk/privacy.html
+Terms of Service: https://noosai.co.uk/terms.html
+Billing Portal: https://billing.stripe.com/p/login/7sIdUUabQ2n79y0cMM
+Support Email: support@noosai.co.uk

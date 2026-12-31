@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Noos.AI: Voice-Cloned Reply Writer & Visual Notion Clipper",
-  "version": "3.3.1",
-  "description": "10 FREE daily AI actions! Alt+Drag Vision-to-Notion Clipper, Voice-Cloned Reply Writer, Custom Personas & Shareable Briefs.",
+  "name": "Noos.AI: Screen-to-Text AI, Writing Style Rewriter & Notion Export",
+  "version": "3.4.0",
+  "description": "10 free daily AI actions. Alt+Drag screen-to-text AI to Notion, Alt+W Writing Style Rewriter, Custom Personas & Shareable Briefs.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -61,15 +61,5 @@
     "48": "icon48.png",
     "128": "icon128.png"
   },
-  "options_page": "options.html",
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "content.css"
-      ],
-      "matches": [
-        "<all_urls>"
-      ]
-    }
-  ]
+  "options_page": "options.html"
 }

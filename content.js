@@ -2,30 +2,42 @@
 if (window.__noosai_injected) return;
 window.__noosai_injected = true;
 
-// c:\Users\alexa\OneDrive\Υπολογιστής\noos.ai v1.7\content.js
-// content.js - v5.0 - Added Conversational Follow-up
+// content.js - v3.4.0
 
 // --- Variables ---
 let resultPanel = null;
 let hidePanelTimeoutId = null;
 const PANEL_FADE_DURATION = 250;
 let panelJustShown = false;
-let panelHistory = []; // [NEW] Array to store result history
-let historyIndex = -1;   // [NEW] Current position in the history
-let isNavigatingHistory = false; // [NEW] Flag to prevent re-adding history items
+let panelHistory = [];
+let historyIndex = -1;
+let isNavigatingHistory = false;
+
+// Private closure state (inaccessible to host page scripts)
+let currentPanelPlainText = '';
+let currentPanelTitle = '';
+let currentSummaryForTranslation = '';
+let currentSearchResultForTranslation = '';
+let currentFollowUpContext = '';
+let currentPanelIsError = false;
+let currentStreamCitationsHtml = '';
 
 window.extensionEnabled = true;
 window.magicPointerEnabled = true;
 window.ghostWriterEnabled = true;
-let allowNegativeAnimation = true;
-let allowPositiveAnimation = true;
 
 const DISABLED_DOMAINS = ["buy.stripe.com", "checkout.stripe.com"];
 
-console.log("NoosAI Content Script: Initializing (v5.0)...");
+// Day-1 Sandbox isolated-world detection signal
+if (window.location.origin === 'https://noosai.co.uk' && window.location.pathname.startsWith('/app/sandbox')) {
+    document.documentElement.dataset.noosaiInstalled = '3.4.0';
+    window.dispatchEvent(new CustomEvent('noosai-extension-ready', { detail: { version: '3.4.0' } }));
+}
+
+console.log("NoosAI Content Script: Initializing (v3.4.0)...");
 
 // --- Initialization ---
-function initializeExtensionState() { console.log("CS: Init state..."); chrome.storage.sync.get(['extensionEnabled', 'enableNegativeAnimation', 'enablePositiveAnimation', 'enableMagicPointer', 'enableGhostWriter'], (data) => { if (chrome.runtime.lastError) { console.error("CS: Error loading state", chrome.runtime.lastError); } else { window.extensionEnabled = data.extensionEnabled !== !1; window.magicPointerEnabled = data.enableMagicPointer !== !1; window.ghostWriterEnabled = data.enableGhostWriter !== !1; allowNegativeAnimation = data.enableNegativeAnimation !== !1; allowPositiveAnimation = data.enablePositiveAnimation !== !1; console.log("CS: State loaded."); } }); }
+function initializeExtensionState() { console.log("CS: Init state..."); chrome.storage.sync.get(['extensionEnabled', 'enableMagicPointer', 'enableGhostWriter'], (data) => { if (chrome.runtime.lastError) { console.error("CS: Error loading state", chrome.runtime.lastError); } else { window.extensionEnabled = data.extensionEnabled !== !1; window.magicPointerEnabled = data.enableMagicPointer !== !1; window.ghostWriterEnabled = data.enableGhostWriter !== !1; console.log("CS: State loaded."); } }); }
 
 function checkExtentionRunAnalysis() { const host = window.location.hostname; if (DISABLED_DOMAINS.includes(host)) return false; return window.extensionEnabled; }
 
@@ -177,19 +189,17 @@ function createResultPanel() {
             borderRadius: '6px', boxShadow: '0 0 8px rgba(0, 255, 255, 0.5)', zIndex: '10', minWidth: '180px', overflow: 'hidden'
         });
 
-        const clockIconSpan = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#778899" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 8px; vertical-align: middle; opacity: 0.8;"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
-
         shareDropdown.innerHTML = `
             <a id="noosai-share-link" style="display: block; padding: 10px 15px; color: #00ffff; font-weight: 600; text-decoration: none; font-size: 13px; cursor: pointer;">Copy Shareable Link</a>
             <a id="noosai-share-txt" style="display: block; padding: 10px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Download .txt</a>
             <a id="noosai-share-email" style="display: block; padding: 10px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Draft in Email</a>
-            <a id="noosai-share-docs" style="display: block; padding: 10px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Draft in Docs ${clockIconSpan}</a>
+            <a id="noosai-share-docs" style="display: block; padding: 10px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Draft in Docs</a>
             <a id="noosai-share-notion" style="display: block; padding: 10px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Send to Notion</a>
             <div style="height: 1px; background-color: #334155; margin: 0 10px;"></div>
             <div style="padding: 8px 15px 4px; font-size: 11px; color: #b5c8e4; text-transform: uppercase; font-weight: 500;">Send to LLM</div>
-            <a id="noosai-share-chatgpt" style="display: block; padding: 8px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">ChatGPT ${clockIconSpan}</a>
-            <a id="noosai-share-gemini" style="display: block; padding: 8px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Gemini ${clockIconSpan}</a>
-            <a id="noosai-share-claude" style="display: block; padding: 8px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Claude ${clockIconSpan}</a>
+            <a id="noosai-share-chatgpt" style="display: block; padding: 8px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">ChatGPT</a>
+            <a id="noosai-share-gemini" style="display: block; padding: 8px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Gemini</a>
+            <a id="noosai-share-claude" style="display: block; padding: 8px 15px; color: #e7f1fd; text-decoration: none; font-size: 13px; cursor: pointer;">Claude</a>
         `;
 
         shareContainer.appendChild(shareButton);
@@ -279,25 +289,25 @@ function createResultPanel() {
 
         document.body.appendChild(resultPanel);
 
-        // Event Listeners
-        document.getElementById('noosai-panel-close-button')?.addEventListener('click', hideResultPanel);
-        document.getElementById('noosai-panel-copy-button')?.addEventListener('click', copyPanelContent);
-        document.getElementById('noosai-panel-export-button')?.addEventListener('click', () => { handleShareOptionClick('notion-button'); });
+        // Event Listeners (guarded by event.isTrusted on sensitive actions)
+        document.getElementById('noosai-panel-close-button')?.addEventListener('click', (e) => { if (!e.isTrusted) return; hideResultPanel(); });
+        document.getElementById('noosai-panel-copy-button')?.addEventListener('click', (e) => { if (!e.isTrusted) return; copyPanelContent(); });
+        document.getElementById('noosai-panel-export-button')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareOptionClick('notion-button'); });
 
         document.getElementById('noosai-translate-summary-button')?.addEventListener('click', handleTranslateSummaryClick);
         document.getElementById('noosai-summarize-result-button')?.addEventListener('click', handleSummarizeResultClick);
         document.getElementById('noosai-translate-search-result-button')?.addEventListener('click', handleTranslateSearchResultClick);
-        document.getElementById('noosai-panel-share-button')?.addEventListener('click', handleShareButtonClick);
+        document.getElementById('noosai-panel-share-button')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareButtonClick(); });
 
         // Share options listeners
-        document.getElementById('noosai-share-link')?.addEventListener('click', () => handleShareOptionClick('link'));
-        document.getElementById('noosai-share-txt')?.addEventListener('click', () => exportResultText('txt'));
-        document.getElementById('noosai-share-email')?.addEventListener('click', () => handleShareOptionClick('email'));
-        document.getElementById('noosai-share-docs')?.addEventListener('click', () => handleShareOptionClick('docs'));
-        document.getElementById('noosai-share-notion')?.addEventListener('click', () => handleShareOptionClick('notion'));
-        document.getElementById('noosai-share-chatgpt')?.addEventListener('click', () => handleShareOptionClick('chatgpt'));
-        document.getElementById('noosai-share-gemini')?.addEventListener('click', () => handleShareOptionClick('gemini'));
-        document.getElementById('noosai-share-claude')?.addEventListener('click', () => handleShareOptionClick('claude'));
+        document.getElementById('noosai-share-link')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareOptionClick('link'); });
+        document.getElementById('noosai-share-txt')?.addEventListener('click', (e) => { if (!e.isTrusted) return; exportResultText('txt'); });
+        document.getElementById('noosai-share-email')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareOptionClick('email'); });
+        document.getElementById('noosai-share-docs')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareOptionClick('docs'); });
+        document.getElementById('noosai-share-notion')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareOptionClick('notion'); });
+        document.getElementById('noosai-share-chatgpt')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareOptionClick('chatgpt'); });
+        document.getElementById('noosai-share-gemini')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareOptionClick('gemini'); });
+        document.getElementById('noosai-share-claude')?.addEventListener('click', (e) => { if (!e.isTrusted) return; handleShareOptionClick('claude'); });
 
         makeElementDraggable(resultPanel, header);
 
@@ -349,10 +359,9 @@ function escapeHTML(str) {
 
 // --- Utility: Show Panel (Simplified Data Handling) ---
 function showResultPanel(titleText, resultData, resultType = 'info', isError = false) {
+    const wasNavigatingHistory = isNavigatingHistory;
     // --- [NEW] History Management ---
-    if (!isNavigatingHistory && resultType !== 'processing') {
-        // If we are not currently browsing history and this is a final result, add it.
-        // If we were in the middle of history, new action creates a new branch.
+    if (!wasNavigatingHistory && resultType !== 'processing') {
         if (historyIndex < panelHistory.length - 1) {
             panelHistory = panelHistory.slice(0, historyIndex + 1);
         }
@@ -360,7 +369,7 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
         historyIndex = panelHistory.length - 1;
         console.log(`CS: Added to history. Index: ${historyIndex}, Total: ${panelHistory.length}`);
     }
-    isNavigatingHistory = false; // Reset flag after potential use
+    isNavigatingHistory = false;
     // --- [END NEW] ---
 
     createResultPanel();
@@ -420,22 +429,22 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
             formattedContent = `
                 <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px; text-align: center;">
                     <div class="noosai-loading-spinner" style="width: 40px; height: 40px; border: 3px solid rgba(0, 255, 255, 0.1); border-top: 3px solid #00ffff; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px;"></div>
-                    <p style="color: #00ffff; font-size: 13px; letter-spacing: 1.5px; font-weight: 600; text-transform: uppercase; margin: 0 0 10px 0; font-family: 'Google Sans', 'Roboto', sans-serif;">AI is Thinking</p>
-                    <p style="color: #b5c8e4; font-size: 14px; line-height: 1.4; margin: 0; font-family: 'Google Sans', 'Roboto', sans-serif; opacity: 0.8;">${escapeHTML(resultData?.message || 'Analyzing pixels and context...')}</p>
+                    <p style="color: #00ffff; font-size: 13px; letter-spacing: 1.5px; font-weight: 600; text-transform: uppercase; margin: 0 0 10px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">AI is Thinking</p>
+                    <p style="color: #b5c8e4; font-size: 14px; line-height: 1.4; margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; opacity: 0.8;">${escapeHTML(resultData?.message || 'Analyzing pixels and context...')}</p>
                 </div>`;
             plainTextForCopy = resultData?.message || 'Working...';
         } else if (resultType === 'error') {
             const errorMsg = resultData?.details || resultData?.error || 'An error occurred.';
-            const isLimitError = /limit\s*(\([^)]+\))?\s*reached/i.test(errorMsg) || errorMsg.includes('Payment Required') || errorMsg.includes('Free tier') || errorMsg.includes('BYOK setup required');
+            const isLimitError = /limit\s*(\([^)]+\))?\s*reached/i.test(errorMsg) || /not included|search.*(pro|byok|paid|upgrade)|requires\s+(pro|byok|paid)/i.test(errorMsg) || errorMsg.includes('Payment Required') || errorMsg.includes('Free tier') || errorMsg.includes('BYOK setup required') || errorMsg.includes('BYOK execution is disabled');
             if (isLimitError) {
-                const isByokMissing = errorMsg.includes('BYOK setup required');
+                const isByokMissing = errorMsg.includes('BYOK setup required') || errorMsg.includes('BYOK execution is disabled');
                 const isMonthlyPaidLimit = /monthly\s+.+limit/i.test(errorMsg) || /for\s+(pro|verifier_pro|studio_team)\s+tier/i.test(errorMsg);
                 if (isByokMissing) {
                     formattedContent = `
                         <div style="text-align: center; padding: 18px 12px;">
                             <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(0, 255, 255, 0.12); border: 1px solid rgba(0, 255, 255, 0.4); color: #00ffff; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">BYOK Setup Required</div>
-                            <p style="color: #ffffff; font-size: 14.5px; font-weight: 700; margin-bottom: 6px;">Add Your Google Gemini API Key</p>
-                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Your BYOK license is active! Paste your Gemini API key in Noos.AI Options (stored locally in your browser only) to unlock unlimited local AI.</p>
+                            <p style="color: #ffffff; font-size: 14.5px; font-weight: 700; margin-bottom: 6px;">Configure Your Google Gemini API Key</p>
+                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">${escapeHTML(errorMsg)}</p>
                             <button id="noosai-open-options-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #0066ff); color: #050508; font-weight: 700; border: none; padding: 9px 22px; border-radius: 999px; font-size: 13px; cursor: pointer;">Open Noos.AI Options</button>
                         </div>
                     `;
@@ -444,29 +453,30 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
                         <div style="text-align: center; padding: 16px 12px;">
                             <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.45); color: #fbbf24; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">Monthly Plan Limit Reached</div>
                             <p style="color: #ffffff; font-size: 14.5px; font-weight: 700; margin-bottom: 6px;">${escapeHTML(errorMsg)}</p>
-                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Upgrade for higher monthly quotas — or add your own Gemini API key in Options for unlimited local BYOK calls.</p>
+                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Upgrade for higher monthly quotas — or enable your own Gemini API key in Options (Direct Gemini API).</p>
                             <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 10px;">
                                 <button id="noosai-buy-verifier-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #38bdf8); color: #050508; font-weight: 700; border: none; padding: 9px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;">Verifier Pro — €29/mo</button>
-                                <button id="noosai-buy-team-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #a855f7, #ec4899); color: #ffffff; font-weight: 700; border: none; padding: 9px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;">Studio Team — €49/seat</button>
+                                <button id="noosai-buy-team-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #a855f7, #ec4899); color: #ffffff; font-weight: 700; border: none; padding: 9px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;">Studio Team — €49/seat/mo</button>
                             </div>
                             <button id="noosai-open-options-inline-btn" type="button" style="background: none; border: none; color: #38bdf8; font-size: 12px; text-decoration: underline; cursor: pointer;">Or plug in your own Gemini key in Options &rarr;</button>
                         </div>
                     `;
                 } else {
+                    const isSearchGate = /search|not included/i.test(errorMsg);
+                    const headingText = isSearchGate ? 'AI Search Requires Pro or BYOK Solo' : 'You\'ve Hit Your 10 Free Daily Actions!';
+                    const badgeText = isSearchGate ? 'Pro / BYOK Feature' : 'Daily Limit Reached';
                     formattedContent = `
                         <div style="text-align: center; padding: 16px 12px;">
-                            <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(0, 255, 255, 0.12); border: 1px solid rgba(0, 255, 255, 0.4); color: #00ffff; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">Daily Limit Reached</div>
-                            <p style="color: #ffffff; font-size: 15px; font-weight: 700; margin-bottom: 6px;">You've Hit Your 10 Free Daily Actions!</p>
-                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Choose <strong>€39 One-Time BYOK</strong> (unlimited local Gemini) or <strong>Pro (from €9.99/mo)</strong> (1,000 Studio &amp; Rewrite actions/mo, 200 Vision captures/mo, Voice Cloning &amp; Cloud Sync).</p>
+                            <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(0, 255, 255, 0.12); border: 1px solid rgba(0, 255, 255, 0.4); color: #00ffff; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px;">${badgeText}</div>
+                            <p style="color: #ffffff; font-size: 15px; font-weight: 700; margin-bottom: 6px;">${headingText}</p>
+                            <p style="color: #b5c8e4; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px;">Choose <strong>€39 One-Time BYOK Solo</strong> (Direct Gemini API) or <strong>Pro Annual — €119.88/yr (€9.99/mo eq.)</strong> / Pro Monthly (€12.99/mo) for 1,000 Studio &amp; Rewrite actions/mo, 200 Vision captures/mo &amp; Personal Writing Style.</p>
                             <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 14px;">
-                                <button id="noosai-buy-pro-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #a855f7); color: #050508; font-weight: 700; border: none; padding: 9px 16px; border-radius: 999px; font-size: 12.5px; cursor: pointer; box-shadow: 0 0 16px rgba(0, 255, 255, 0.35);">Pro — €9.99/mo</button>
-                                <button id="noosai-buy-byok-inline-btn" type="button" style="display: inline-block; background: rgba(0, 255, 255, 0.14); border: 1px solid rgba(0, 255, 255, 0.55); color: #00ffff; font-weight: 700; padding: 9px 16px; border-radius: 999px; font-size: 12.5px; cursor: pointer;">€39 One-Time BYOK</button>
+                                <button id="noosai-buy-pro-inline-btn" type="button" style="display: inline-block; background: linear-gradient(135deg, #00ffff, #a855f7); color: #050508; font-weight: 700; border: none; padding: 9px 14px; border-radius: 999px; font-size: 12px; cursor: pointer; box-shadow: 0 0 16px rgba(0, 255, 255, 0.35);">Pro Annual — €119.88/yr (€9.99/mo eq.)</button>
+                                <button id="noosai-buy-byok-inline-btn" type="button" style="display: inline-block; background: rgba(0, 255, 255, 0.14); border: 1px solid rgba(0, 255, 255, 0.55); color: #00ffff; font-weight: 700; padding: 9px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;">€39 One-Time BYOK Solo</button>
                             </div>
-                            <div style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 12px; display: flex; gap: 6px; align-items: center;">
-                                <input id="noosai-inline-license-input" type="text" placeholder="Have a key? NOOSAI-..." style="flex: 1; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(0,255,255,0.3); background: rgba(15,23,42,0.85); color: #fff; font-size: 12px; outline: none;" />
-                                <button id="noosai-inline-license-btn" type="button" style="padding: 7px 12px; border-radius: 8px; border: none; background: #00ffff; color: #050508; font-weight: 700; font-size: 12px; cursor: pointer;">Activate</button>
+                            <div style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 10px;">
+                                <button id="noosai-open-options-inline-btn" type="button" style="background: none; border: none; color: #38bdf8; font-size: 12px; text-decoration: underline; cursor: pointer;">Already have a license key? Activate safely in Popup or Options &rarr;</button>
                             </div>
-                            <div id="noosai-inline-license-status" style="font-size: 11.5px; margin-top: 6px; min-height: 14px;"></div>
                         </div>
                     `;
                 }
@@ -477,9 +487,11 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
             isError = true;
         } else if (resultType === 'sentiment') {
             const sentiment = resultData?.sentiment || 'Unknown';
-            const score = resultData?.score; // 0-100 confidence
-            const sentimentScore = resultData?.sentimentScore; // 1-10 intensity [NEW]
-            const reasoning = resultData?.reasoning; // [NEW]
+            const rawScore = resultData?.score;
+            const rawSentimentScore = resultData?.sentimentScore;
+            const safeScore = (rawScore !== null && rawScore !== undefined && Number.isFinite(Number(rawScore))) ? Number(rawScore) : null;
+            const safeSentimentScore = (rawSentimentScore !== null && rawSentimentScore !== undefined && Number.isFinite(Number(rawSentimentScore))) ? Number(rawSentimentScore) : null;
+            const reasoning = resultData?.reasoning;
             const dominantEmotion = resultData?.dominantEmotion || "N/A";
             const secondaryEmotions = Array.isArray(resultData?.secondaryEmotions) ? resultData.secondaryEmotions : [];
             const primaryDriver = resultData?.primaryDriverPhrase || "";
@@ -487,11 +499,10 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
 
             // Score Display
             let scoreDisplay = '';
-            if (sentimentScore) {
-                // visual bar/circle or just text? Text for now.
-                scoreDisplay = ` <span style="font-size: 0.8em; opacity: 0.8;">(Intensity: ${sentimentScore}/10)</span>`;
-            } else if (score !== null && score !== undefined) {
-                scoreDisplay = ` <span style="font-size: 0.8em; opacity: 0.8;">(${score}%)</span>`;
+            if (safeSentimentScore !== null) {
+                scoreDisplay = ` <span style="font-size: 0.8em; opacity: 0.8;">(Intensity: ${escapeHTML(String(safeSentimentScore))}/10)</span>`;
+            } else if (safeScore !== null) {
+                scoreDisplay = ` <span style="font-size: 0.8em; opacity: 0.8;">(${escapeHTML(String(safeScore))}%)</span>`;
             }
 
             formattedContent = `<p style="font-size: 1.2em; font-weight: 600; margin-bottom: 8px; color: #e7f1fd !important;">${escapeHTML(sentiment)}${scoreDisplay}</p>`;
@@ -513,7 +524,7 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
                                       <p style="font-size: 0.9em; color: #e0e0e0 !important; margin-bottom: 0; border-left: 3px solid var(--primary-neon-blue, #00ffff); padding-left: 8px; font-style: italic;">"${escapeHTML(primaryDriver)}"</p>
                                     </div>`;
             }
-            plainTextForCopy = `Sentiment: ${sentiment} (${sentimentScore || score})\nReasoning: ${reasoning || ''}\nDominant: ${dominantEmotion}`;
+            plainTextForCopy = `Sentiment: ${sentiment} (${safeSentimentScore ?? safeScore ?? ''})\nReasoning: ${reasoning || ''}\nDominant: ${dominantEmotion}`;
 
         } else if (resultType === 'summarize') {
             const summaryText = resultData?.summary || '(No summary generated)';
@@ -554,6 +565,19 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
             const searchResultText = resultData?.searchResult || '(No search result generated)';
             const htmlContent = parseMarkdown(searchResultText);
             formattedContent = `<div class="noosai-markdown-content">${htmlContent}</div>`;
+            if (Array.isArray(resultData?.citations) && resultData.citations.length > 0) {
+                let citationsHtml = '<div style="margin-top: 15px; padding-top: 10px; border-top: 1px solid #334155;">';
+                citationsHtml += '<p style="font-weight: 500; margin-bottom: 5px; color: #b5c8e4;">Sources:</p><ul style="list-style-type: disc; padding-left: 20px; margin:0;">';
+                resultData.citations.forEach((citation) => {
+                    if (citation.uri && /^https?:\/\//i.test(citation.uri.trim())) {
+                        const safeUri = citation.uri.trim();
+                        const label = citation.title ? citation.title : safeUri;
+                        citationsHtml += `<li style="margin-bottom: 5px; font-size:0.9em;"><a href="${escapeHTML(safeUri)}" target="_blank" rel="noopener noreferrer" style="color: var(--link-color);">${escapeHTML(label)}</a></li>`;
+                    }
+                });
+                citationsHtml += '</ul></div>';
+                formattedContent += citationsHtml;
+            }
             originalSearchResultTextForTranslation = searchResultText;
             plainTextForCopy = searchResultText;
             showFollowUp = true;
@@ -571,13 +595,13 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
             formattedContent = `<p style="font-weight: 500; margin-bottom: 8px; color: #e7f1fd !important;"><strong>Draft Reply:</strong></p><div class="noosai-markdown-content">${htmlContent}</div>`;
 
             // [NEW] Show RAG Metadata (Confidence & Sources)
-            if (resultData?.confidenceScore) {
-                const score = resultData.confidenceScore;
+            if (resultData?.confidenceScore !== undefined && resultData?.confidenceScore !== null && Number.isFinite(Number(resultData.confidenceScore))) {
+                const score = Math.max(0, Math.min(100, Number(resultData.confidenceScore)));
                 let color = '#4ade80'; // Green
                 if (score < 80) color = '#facc15'; // Yellow
                 if (score < 50) color = '#f87171'; // Red
                 formattedContent += `<div style="margin-top: 10px; font-size: 0.8em; color: #b5c8e4; border-top: 1px solid #334155; padding-top: 5px;">
-                    <strong>Confidence Score:</strong> <span style="color: ${color}; font-weight: bold;">${score}%</span>
+                    <strong>Confidence Score:</strong> <span style="color: ${color}; font-weight: bold;">${escapeHTML(String(score))}%</span>
                 </div>`;
             }
 
@@ -626,24 +650,35 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
         isError = true;
     }
 
-    console.log("CS ShowPanel: Setting contentArea.innerHTML");
+    console.log("CS ShowPanel: Setting panelContent");
     contentArea.innerHTML = formattedContent;
-    contentArea.setAttribute('data-copy-text', plainTextForCopy);
+    panelTitle.textContent = titleText;
+
+    // Store sensitive panel strings strictly in private closure variables (NOT light-DOM attributes)
+    currentPanelTitle = titleText;
+    currentPanelPlainText = plainTextForCopy;
+    currentSummaryForTranslation = originalSummaryTextForTranslation;
+    currentSearchResultForTranslation = originalSearchResultTextForTranslation;
+    currentFollowUpContext = plainTextForCopy;
+    currentPanelIsError = isError;
 
     // Wire inline paywall / BYOK controls if present
     const openOptsInlineBtn = document.getElementById('noosai-open-options-inline-btn');
     if (openOptsInlineBtn) {
-        openOptsInlineBtn.addEventListener('click', () => {
+        openOptsInlineBtn.addEventListener('click', (e) => {
+            if (!e.isTrusted) return;
             chrome.runtime.sendMessage({ action: 'openOptionsPage' });
         });
     }
-    const wireInlineCheckoutBtn = (btnId, plan, defaultLabel) => {
+    const wireInlineCheckoutBtn = (btnId, plan, defaultLabel, quantity) => {
         const btn = document.getElementById(btnId);
         if (!btn) return;
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (e) => {
+            if (!e.isTrusted) return;
             btn.textContent = 'Opening Checkout...';
             btn.disabled = true;
-            chrome.runtime.sendMessage({ action: 'createCheckoutSession', plan }, (resp) => {
+            const msg = quantity ? { action: 'createCheckoutSession', plan, quantity } : { action: 'createCheckoutSession', plan };
+            chrome.runtime.sendMessage(msg, (resp) => {
                 btn.disabled = false;
                 btn.textContent = defaultLabel;
                 if (resp && resp.success && resp.url) {
@@ -654,13 +689,13 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
             });
         });
     };
-    wireInlineCheckoutBtn('noosai-buy-pro-inline-btn', 'pro_annual', 'Pro — €9.99/mo');
-    wireInlineCheckoutBtn('noosai-buy-byok-inline-btn', 'byok', '€39 One-Time BYOK');
+    wireInlineCheckoutBtn('noosai-buy-pro-inline-btn', 'pro_annual', 'Pro Annual — €119.88/yr (€9.99/mo eq.)');
+    wireInlineCheckoutBtn('noosai-buy-byok-inline-btn', 'byok', '€39 One-Time BYOK Solo');
     wireInlineCheckoutBtn('noosai-buy-verifier-inline-btn', 'verifier_pro', 'Verifier Pro — €29/mo');
-    wireInlineCheckoutBtn('noosai-buy-team-inline-btn', 'studio_team', 'Studio Team — €49/seat');
+    wireInlineCheckoutBtn('noosai-buy-team-inline-btn', 'studio_team', 'Studio Team — €49/seat/mo', 1);
 
     // Automated CWS Review Loop: after 5th successful action, show a one-time unobtrusive review bar
-    if (!isError && resultType !== 'processing' && resultType !== 'success' && !isNavigatingHistory && chrome?.storage?.sync) {
+    if (!isError && resultType !== 'processing' && resultType !== 'success' && !wasNavigatingHistory && chrome?.storage?.sync) {
         chrome.storage.sync.get(['successfulActionCount', 'cwsReviewPromptDismissed'], (st) => {
             if (chrome.runtime.lastError) return;
             const nextCount = (st.successfulActionCount || 0) + 1;
@@ -669,7 +704,7 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
                 const nudge = document.createElement('div');
                 nudge.id = 'noosai-cws-review-nudge';
                 nudge.style.cssText = 'margin-top:12px;padding:8px 10px;border-radius:8px;background:rgba(0,255,255,0.08);border:1px solid rgba(0,255,255,0.28);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:#cbd5e1;';
-                nudge.innerHTML = '<span>Enjoying Noos.AI? <a id="noosai-cws-review-link" href="https://chromewebstore.google.com/detail/noosai/nlnlihekpmjephcloaphdhhfhlkngcgd/reviews" target="_blank" rel="noopener noreferrer" style="color:#00ffff;font-weight:700;text-decoration:underline;">Leave a 10-sec review &rarr;</a></span><button id="noosai-cws-review-dismiss" type="button" title="Dismiss" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;line-height:1;">&times;</button>';
+                nudge.innerHTML = '<span>Using Noos.AI? <a id="noosai-cws-review-link" href="https://chromewebstore.google.com/detail/noosai/nlnlihekpmjephcloaphdhhfhlkngcgd/reviews" target="_blank" rel="noopener noreferrer" style="color:#00ffff;font-weight:700;text-decoration:underline;">Share feedback on the Chrome Web Store &rarr;</a></span><button id="noosai-cws-review-dismiss" type="button" title="Dismiss" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;line-height:1;">&times;</button>';
                 contentArea.appendChild(nudge);
                 document.getElementById('noosai-cws-review-link')?.addEventListener('click', () => {
                     chrome.storage.sync.set({ cwsReviewPromptDismissed: true });
@@ -682,41 +717,6 @@ function showResultPanel(titleText, resultData, resultType = 'info', isError = f
             }
         });
     }
-    const inlineLicenseBtn = document.getElementById('noosai-inline-license-btn');
-    if (inlineLicenseBtn) {
-        inlineLicenseBtn.addEventListener('click', () => {
-            const inputEl = document.getElementById('noosai-inline-license-input');
-            const statusEl = document.getElementById('noosai-inline-license-status');
-            const key = inputEl ? inputEl.value.trim() : '';
-            if (!key) {
-                if (statusEl) { statusEl.textContent = 'Please enter a license key.'; statusEl.style.color = '#f87171'; }
-                return;
-            }
-            inlineLicenseBtn.disabled = true;
-            inlineLicenseBtn.textContent = '...';
-            if (statusEl) { statusEl.textContent = 'Verifying...'; statusEl.style.color = '#94a3b8'; }
-            chrome.runtime.sendMessage({ action: 'verifyLicenseKey', licenseKey: key }, (res) => {
-                inlineLicenseBtn.disabled = false;
-                inlineLicenseBtn.textContent = 'Activate';
-                if (res && res.success && res.isPremium) {
-                    const tier = res.tier || 'pro';
-                    chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
-                        showResultPanel('License Activated!', {
-                            message: tier === 'byok'
-                                ? 'BYOK Solo activated! Open Noos.AI Options to add your Gemini API key.'
-                                : 'Your Noos.AI plan is now active!'
-                        }, 'success', false);
-                    });
-                } else if (statusEl) {
-                    statusEl.textContent = res?.message || 'Invalid or inactive key.';
-                    statusEl.style.color = '#f87171';
-                }
-            });
-        });
-    }
-    contentArea.setAttribute('data-original-summary', originalSummaryTextForTranslation);
-    contentArea.setAttribute('data-original-search-result', originalSearchResultTextForTranslation);
-    contentArea.setAttribute('data-followup-context', plainTextForCopy); // [NEW] Store current result for next follow-up
 
     // Style based on error flag
     // resultPanel.style.backgroundColor = isError ? 'rgba(70, 20, 30, 0.97)' : 'rgba(15, 23, 42, 0.97)'; // [REMOVED] Let CSS handle glass background
@@ -802,9 +802,8 @@ function hideResultPanel() {
 // --- Utility: Copy Content ---
 function copyPanelContent() {
     console.log("CS: Copy button clicked.");
-    const area = document.getElementById('noosai-panel-content');
     const btn = document.getElementById('noosai-panel-copy-button');
-    const text = area ? area.getAttribute('data-copy-text') : '';
+    const text = currentPanelPlainText;
 
     if (text && btn) {
         navigator.clipboard.writeText(text).then(() => {
@@ -831,8 +830,7 @@ function copyPanelContent() {
 
 function handleSummarizeResultClick() {
     console.log("CS: Summarize Result button clicked.");
-    const contentArea = document.getElementById('noosai-panel-content');
-    const textToSummarize = contentArea ? contentArea.getAttribute('data-copy-text') : '';
+    const textToSummarize = currentPanelPlainText;
     const summarizeButton = document.getElementById('noosai-summarize-result-button');
 
     if (!textToSummarize) {
@@ -856,9 +854,8 @@ function handleSummarizeResultClick() {
 
 function handleTranslateSummaryClick() {
     console.log("CS: Translate Summary button clicked.");
-    const contentArea = document.getElementById('noosai-panel-content');
-    const summaryText = contentArea ? contentArea.getAttribute('data-original-summary') : '';
-    const targetLangSelect = document.getElementById('noosai-translate-summary-select'); // Fixed ID
+    const summaryText = currentSummaryForTranslation;
+    const targetLangSelect = document.getElementById('noosai-translate-summary-select');
     const translateButton = document.getElementById('noosai-translate-summary-button');
 
     if (!summaryText) {
@@ -868,7 +865,7 @@ function handleTranslateSummaryClick() {
         return;
     }
     if (!targetLangSelect) {
-        console.error("CS: Target language select not found (ID mismatch fixed).");
+        console.error("CS: Target language select not found.");
         return;
     }
     const targetLanguage = targetLangSelect.value;
@@ -883,8 +880,7 @@ function handleTranslateSummaryClick() {
 
 function handleTranslateSearchResultClick() {
     console.log("CS: Translate Search Result button clicked.");
-    const contentArea = document.getElementById('noosai-panel-content');
-    const searchResultText = contentArea ? contentArea.getAttribute('data-original-search-result') : '';
+    const searchResultText = currentSearchResultForTranslation;
     const targetLangSelect = document.getElementById('noosai-translate-search-result-language');
     const translateButton = document.getElementById('noosai-translate-search-result-button');
 
@@ -910,16 +906,15 @@ function handleTranslateSearchResultClick() {
 
 // --- [NEW] Handle Follow-up Send ---
 function handleFollowUpSend() {
-    const contentArea = document.getElementById('noosai-panel-content');
     const input = document.getElementById('noosai-followup-input');
-    const sendButton = document.getElementById('noosai-followup-button'); // Fixed ID
+    const sendButton = document.getElementById('noosai-followup-button');
 
-    if (!contentArea || !input || !sendButton) {
-        console.error("CS: Follow-up UI elements not found (ID mismatch fixed).");
+    if (!input || !sendButton) {
+        console.error("CS: Follow-up UI elements not found.");
         return;
     }
 
-    const contextText = contentArea.getAttribute('data-followup-context');
+    const contextText = currentFollowUpContext;
     const promptText = input.value.trim();
 
     if (!promptText) {
@@ -937,19 +932,17 @@ function handleFollowUpSend() {
     // Show processing state
     showResultPanel("Processing follow-up...", { message: "Working on your request..." }, 'processing', false);
 
-    // Get target language from one of the dropdowns (they are identical)
-    // This ensures the follow-up stays in the desired language
     const langSelect = document.getElementById('noosai-translate-summary-select');
     const targetLanguage = langSelect ? langSelect.value : 'auto';
 
     chrome.runtime.sendMessage({
         action: "performFollowUp",
-        context: contextText, // The previous AI response
-        prompt: promptText,   // The new user prompt
+        context: contextText,
+        prompt: promptText,
         targetLanguage: targetLanguage
     });
 
-    input.value = ''; // Clear input
+    input.value = '';
 }
 // --- [END NEW] ---
 
@@ -992,10 +985,9 @@ function showTemporaryLinkState(linkId, tempText = 'Copied!', duration = 1500) {
 
 
 function exportResultText(format = 'txt') {
-    const contentArea = document.getElementById('noosai-panel-content');
     const panelTitle = document.getElementById('noosai-panel-title');
-    const textToExport = contentArea ? contentArea.getAttribute('data-copy-text') : '';
-    const title = panelTitle ? panelTitle.textContent.trim() : 'NoosAI-Report';
+    const textToExport = currentPanelPlainText;
+    const title = currentPanelTitle || (panelTitle ? panelTitle.textContent.trim() : 'NoosAI-Report');
     if (!textToExport) {
         hideShareDropdown();
         return;
@@ -1017,7 +1009,7 @@ function exportResultText(format = 'txt') {
     hideShareDropdown();
 }
 
-async function handleShareOptionClick(option) { // [MODIFIED] Convert to async function
+async function handleShareOptionClick(option) {
     const contentArea = document.getElementById('noosai-panel-content');
     const panelTitle = document.getElementById('noosai-panel-title');
 
@@ -1027,19 +1019,23 @@ async function handleShareOptionClick(option) { // [MODIFIED] Convert to async f
         return;
     }
 
-    const textToShare = contentArea.getAttribute('data-copy-text');
-    const subject = panelTitle.textContent;
+    const textToShare = currentPanelPlainText;
+    const subject = currentPanelTitle || panelTitle.textContent;
 
     if (!textToShare) { console.warn("CS: No text to share."); hideShareDropdown(); return; }
 
     switch (option) {
         case 'link': {
+            const confirmed = window.confirm("Create a public shareable link? Anyone with the link can view this analysis (auto-expires after 90 days). Your current page URL will NOT be included.");
+            if (!confirmed) {
+                hideShareDropdown();
+                return;
+            }
             showTemporaryLinkState('noosai-share-link', 'Creating link...', 10000);
             const reportData = {
                 title: subject || 'Noos.AI Analysis',
                 summary: textToShare,
-                sourceUrl: window.location.href,
-                sourceTitle: document.title || window.location.hostname,
+                sourceTitle: window.location.hostname || 'Web Selection',
                 createdAt: new Date().toISOString()
             };
             chrome.runtime.sendMessage({ action: "createShareReport", reportData }, async (res) => {
@@ -1195,7 +1191,7 @@ try {
                 padding: '10px 16px',
                 fontSize: '13px',
                 fontWeight: '600',
-                fontFamily: "'Google Sans', 'Roboto', -apple-system, sans-serif",
+                fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
                 boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
                 transition: 'opacity 0.2s ease'
             });
@@ -1215,7 +1211,7 @@ try {
     function replaceSelectedText(text, targetElement = null) {
         const activeElement = targetElement || document.activeElement;
 
-        if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA')) {
+        if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA') && !activeElement.readOnly && !activeElement.disabled) {
             const start = activeElement.selectionStart;
             const end = activeElement.selectionEnd;
             if (typeof activeElement.setRangeText === 'function') {
@@ -1232,13 +1228,19 @@ try {
             activeElement.dispatchEvent(new Event('input', { bubbles: true }));
             activeElement.dispatchEvent(new Event('change', { bubbles: true }));
             showToast('Text updated with Noos.AI');
-        } else {
+        } else if (activeElement && activeElement.isContentEditable) {
             // Rich / contenteditable / canvas editors: copy safely to clipboard to avoid breaking frameworks
             navigator.clipboard.writeText(text).then(() => {
-                showToast('Polished text copied — press Ctrl+V to paste');
+                showToast('Rewritten text copied — press Ctrl+V to paste');
             }).catch(() => {
-                showResultPanel("Polished Text Ready", { rewrittenText: text }, 'rewrite', false);
+                showResultPanel("Rewritten Text", { rewrittenText: text }, 'rewrite', false);
             });
+        } else {
+            // Non-editable webpage selection (e.g. right-click Rewrite & Improve): display in panel AND copy
+            navigator.clipboard.writeText(text).then(() => {
+                showToast('Rewritten text displayed & copied to clipboard');
+            }).catch(() => {});
+            showResultPanel("Rewritten Text", { rewrittenText: text }, 'rewrite', false);
         }
     }
 
@@ -1280,8 +1282,8 @@ try {
         ghostMenu.id = 'noosai-ghost-menu';
         ghostMenu.style.display = 'none';
         ghostMenu.innerHTML = `
-            <div class="noosai-ghost-menu-header">Noos.AI Ghost Writer (Alt+W)</div>
-            <button type="button" data-ghost-prompt="Rewrite and polish this text in my authentic voice so it sounds clear, confident, and natural.">Polish in My Voice</button>
+            <div class="noosai-ghost-menu-header">Writing Style Rewriter (Alt+W)</div>
+            <button type="button" data-ghost-prompt="Rewrite and polish this text in my writing style so it sounds clear, confident, and natural.">Polish in My Style</button>
             <button type="button" data-ghost-prompt="Fix all grammar, spelling, and punctuation while keeping the exact meaning and tone.">Fix Grammar &amp; Tone</button>
             <button type="button" data-ghost-prompt="Make this text much more concise, punchy, and direct without losing key points.">Make Concise</button>
             <button type="button" data-ghost-prompt="Expand this draft into a complete, persuasive, and well-structured message or reply.">Expand / Draft Reply</button>
@@ -1341,9 +1343,9 @@ try {
         });
     }
 
-    // Trigger on-demand via Alt+W inside any editable field
+    // Trigger on-demand via Alt+W (or macOS Option+W via e.code) inside any focused editable field
     document.addEventListener('keydown', (e) => {
-        if (e.altKey && (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey) {
+        if (e.code === 'KeyW' && e.altKey && !e.ctrlKey && !e.metaKey) {
             if (!window.extensionEnabled || window.ghostWriterEnabled === false || DISABLED_DOMAINS.includes(window.location.hostname)) return;
             const el = document.activeElement;
             if (isEditableField(el)) {
@@ -1394,7 +1396,6 @@ try {
             if (DISABLED_DOMAINS.includes(currentHostname)) { return false; }
 
             if (request.message === "updateState") { window.extensionEnabled = request.enabled; if (!request.enabled) { hideResultPanel(); hideGhostUI(); } sendResponse({ received: true }); return true; }
-            else if (request.message === "updateAnimationSetting") { if (request.setting === "negative") allowNegativeAnimation = request.enabled; else if (request.setting === "positive") allowPositiveAnimation = request.enabled; sendResponse({ received: true }); return true; }
             else if (request.message === "updateMagicPointerSetting") { window.magicPointerEnabled = request.enabled; sendResponse({ received: true }); return true; }
             else if (request.message === "updateGhostWriterSetting") { window.ghostWriterEnabled = request.enabled; if (!request.enabled) hideGhostUI(); sendResponse({ received: true }); return true; }
             else if (request.action === "hideTooltip") { hideResultPanel(); }
@@ -1406,6 +1407,9 @@ try {
             else if (request.action === "initializeStreamPanel") {
                 console.log("CS Listener: Handling initializeStreamPanel. Data:", request.data);
                 currentStreamingAction = request.data.action;
+                currentPanelPlainText = '';
+                currentPanelIsError = false;
+                currentStreamCitationsHtml = '';
 
                 let panelTitle = "Processing...";
                 let initialContentMessage = '<p style="color: #b5c8e4; text-align: center; padding-top: 20px;">Processing request...</p>';
@@ -1440,7 +1444,10 @@ try {
                 const shareButton = document.getElementById('noosai-panel-share-button');
                 const followupContainer = document.getElementById('noosai-followup-container');
 
-                if (titleEl) titleEl.textContent = panelTitle;
+                if (titleEl) {
+                    titleEl.textContent = panelTitle;
+                    currentPanelTitle = panelTitle;
+                }
                 if (summarizeResultButton) summarizeResultButton.style.display = 'none';
                 if (contentArea) contentArea.innerHTML = initialContentMessage;
                 if (copyButton) copyButton.style.display = 'none';
@@ -1456,7 +1463,6 @@ try {
                     resultPanel.classList.add('panel-visible');
                     resultPanel.classList.add('is-processing'); // Ensure processing style is on
                     panelJustShown = true;
-                    // resultPanel.style.backgroundColor = 'rgba(15, 23, 42, 0.97)'; // [REMOVED] Let CSS handle glass background
                 }
                 sendResponse({ received: true }); return true;
             }
@@ -1466,6 +1472,7 @@ try {
                     if (currentStreamingAction === 'search' && contentArea.innerHTML.toLowerCase().includes("searching the web")) {
                         contentArea.innerHTML = '';
                     }
+                    currentPanelPlainText += String(request.data);
                     const textNode = document.createTextNode(request.data);
                     contentArea.appendChild(textNode);
                     contentArea.scrollTop = contentArea.scrollHeight;
@@ -1477,7 +1484,7 @@ try {
                 const contentArea = document.getElementById('noosai-panel-content');
                 const citations = request.data?.citations;
                 if (contentArea && citations && citations.length > 0) {
-                    let citationsHtml = '<div style="margin-top: 15px; padding-top: 10px; border-top: 1px solid #334155;">';
+                    let citationsHtml = '<div id="noosai-sources-block" style="margin-top: 15px; padding-top: 10px; border-top: 1px solid #334155;">';
                     citationsHtml += '<p style="font-weight: 500; margin-bottom: 5px; color: #b5c8e4;">Sources:</p><ul style="list-style-type: disc; padding-left: 20px; margin:0;">';
                     citations.forEach((citation) => {
                         if (citation.uri && /^https?:\/\//i.test(citation.uri.trim())) {
@@ -1486,6 +1493,7 @@ try {
                         }
                     });
                     citationsHtml += '</ul></div>';
+                    currentStreamCitationsHtml = citationsHtml;
                     contentArea.insertAdjacentHTML('beforeend', citationsHtml);
                     contentArea.scrollTop = contentArea.scrollHeight;
                 }
@@ -1496,8 +1504,9 @@ try {
                 const titleEl = document.getElementById('noosai-panel-title');
                 if (currentStreamingAction === 'search' && titleEl) {
                     titleEl.textContent = "AI Search - Results";
+                    currentPanelTitle = "AI Search - Results";
                 }
-                finalizePanelUIUpdates(request.data.fullTextForCopy, currentStreamingAction);
+                finalizePanelUIUpdates(request.data.fullTextForCopy || currentPanelPlainText, currentStreamingAction);
                 currentStreamingAction = null;
                 sendResponse({ received: true }); return true;
             }
@@ -1590,31 +1599,45 @@ function finalizePanelUIUpdates(fullTextForCopy, actionType) {
         console.error("CS: finalizePanelUIUpdates - resultPanel is NULL. Cannot update UI.");
         return;
     }
-    const isError = resultPanel.style.backgroundColor.includes('70, 20, 30');
+    resultPanel.classList.remove('is-processing');
+    const isError = currentPanelIsError;
 
     if (contentArea && fullTextForCopy) {
-        contentArea.setAttribute('data-copy-text', fullTextForCopy);
-        contentArea.setAttribute('data-followup-context', fullTextForCopy); // [NEW] Store context
+        contentArea.innerHTML = `<div class="noosai-markdown-content">${parseMarkdown(fullTextForCopy)}</div>${currentStreamCitationsHtml}`;
+        currentPanelPlainText = fullTextForCopy;
+        currentFollowUpContext = fullTextForCopy;
         if (actionType === 'summarize' && !isError) {
-            contentArea.setAttribute('data-original-summary', fullTextForCopy);
+            currentSummaryForTranslation = fullTextForCopy;
         }
         if (actionType === 'search' && !isError) {
-            contentArea.setAttribute('data-original-search-result', fullTextForCopy);
+            currentSearchResultForTranslation = fullTextForCopy;
+        }
+        if (!isError) {
+            const titleText = document.getElementById('noosai-panel-title')?.textContent || 'AI Result';
+            if (historyIndex < panelHistory.length - 1) {
+                panelHistory = panelHistory.slice(0, historyIndex + 1);
+            }
+            const dataObj = actionType === 'followUp'
+                ? { followUpResult: fullTextForCopy }
+                : { searchResult: fullTextForCopy };
+            panelHistory.push({ titleText, resultData: dataObj, resultType: actionType || 'search' });
+            historyIndex = panelHistory.length - 1;
         }
     }
+    currentStreamCitationsHtml = '';
     if (copyButton) {
         const newCopyDisplay = !isError ? 'block' : 'none';
         copyButton.style.display = newCopyDisplay;
     } else {
         console.warn("CS: finalizePanelUIUpdates - copyButton NOT FOUND.");
     }
-    if (shareButton) { // [NEW]
+    if (shareButton) {
         const newShareDisplay = !isError ? 'block' : 'none';
         shareButton.style.display = newShareDisplay;
     }
 
-    // --- [NEW] Show/Hide Follow-up Bar ---
-    if (actionType === 'search' && !isError && followupContainer) { // Only show for search stream for now
+    // --- Show/Hide Follow-up Bar ---
+    if ((actionType === 'search' || actionType === 'followUp') && !isError && followupContainer) {
         followupContainer.style.display = 'flex';
     } else if (followupContainer) {
         followupContainer.style.display = 'none';
@@ -1649,50 +1672,6 @@ function finalizePanelUIUpdates(fullTextForCopy, actionType) {
         if (translateSummaryContainer) translateSummaryContainer.style.display = 'none';
         if (translateSearchResultButton) translateSearchResultButton.style.display = 'none';
         if (translateSearchResultContainer) translateSearchResultContainer.style.display = 'none';
-    }
-}
-
-// --- Utility: Make Element Draggable ---
-function makeElementDraggable(elmnt, dragHandle) {
-    let pos1 = 0, pos2 = 0, pos3 = 0, pos4 = 0;
-    if (dragHandle) {
-        dragHandle.style.cursor = 'move';
-        dragHandle.onmousedown = dragMouseDown;
-        console.log("CS: Drag handle assigned.");
-    } else {
-        console.warn("CS: No drag handle provided for draggable element.");
-    }
-
-    function dragMouseDown(e) {
-        e = e || window.event;
-        if (e.target !== dragHandle && e.target !== elmnt.querySelector('#noosai-panel-title')) {
-            console.log("CS: Drag mousedown on non-handle element, ignoring.");
-            return;
-        }
-        e.preventDefault();
-        pos3 = e.clientX;
-        pos4 = e.clientY;
-        document.onmouseup = closeDragElement;
-        document.onmousemove = elementDrag;
-        console.log("CS: Drag started.");
-    }
-
-    function elementDrag(e) {
-        e = e || window.event;
-        e.preventDefault();
-        pos1 = pos3 - e.clientX;
-        pos2 = pos4 - e.clientY;
-        pos3 = e.clientX;
-        pos4 = e.clientY;
-        elmnt.style.top = (elmnt.offsetTop - pos2) + "px";
-        elmnt.style.left = (elmnt.offsetLeft - pos1) + "px";
-        elmnt.style.right = 'auto';
-    }
-
-    function closeDragElement() {
-        document.onmouseup = null;
-        document.onmousemove = null;
-        console.log("CS: Drag ended.");
     }
 }
 
@@ -1745,7 +1724,7 @@ function setupMagicPointerV2() {
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Alt' && window.extensionEnabled && window.magicPointerEnabled !== false) {
+    if (e.key === 'Alt' && !e.ctrlKey && window.extensionEnabled && window.magicPointerEnabled !== false) {
         isAltPressed = true;
         setupMagicPointerV2();
         document.body.classList.add('noosai-magic-pointer-ready');
@@ -1808,7 +1787,7 @@ function updateHoverHighlight(x, y) {
 }
 
 document.addEventListener('mousedown', (e) => {
-    if (e.altKey && window.extensionEnabled && window.magicPointerEnabled !== false && !magicPointerThinking) {
+    if (e.altKey && !e.ctrlKey && window.extensionEnabled && window.magicPointerEnabled !== false && !magicPointerThinking) {
         e.preventDefault();
         e.stopPropagation();
         setupMagicPointerV2();
@@ -1849,7 +1828,7 @@ document.addEventListener('mouseup', (e) => {
 }, true);
 
 document.addEventListener('click', (e) => {
-    if (suppressNextClick || (e.altKey && window.extensionEnabled && window.magicPointerEnabled !== false)) {
+    if (suppressNextClick || (e.altKey && !e.ctrlKey && window.extensionEnabled && window.magicPointerEnabled !== false)) {
         e.preventDefault();
         e.stopPropagation();
     }
@@ -2065,53 +2044,67 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 });
 // --- [END NEW] ---
 
-// --- [NEW] 1-Click Post-Purchase License Auto-Activation ---
+// --- [NEW] 1-Click Post-Purchase License Auto-Activation (Strict Origin + Path) ---
 function checkAndPerformLicenseAutoActivation() {
-    const host = window.location.hostname;
-    const path = window.location.pathname;
-    if (!host.includes('noosai.co.uk') && !host.includes('run.app') && !path.includes('thank-you') && !path.includes('success')) {
-        return;
-    }
+    if (window.location.origin !== 'https://noosai.co.uk') return;
+    if (window.location.pathname !== '/thank-you' && window.location.pathname !== '/thank-you.html') return;
 
     const activateKey = (key) => {
         if (!key || key.length < 8) return;
-        chrome.runtime.sendMessage({ action: "verifyLicenseKey", licenseKey: key }, (res) => {
-            if (res && res.success && res.isPremium) {
-                const tier = res.tier || 'pro';
-                chrome.storage.sync.set({ isPremium: true, licenseTier: tier, licenseKey: key, totalFreeTierUsageCount: 0 }, () => {
+        chrome.storage.sync.get(['licenseKey', 'isPremium'], (existing) => {
+            if (chrome.runtime.lastError) return;
+            if (existing?.licenseKey && existing.licenseKey !== key && existing.isPremium) {
+                if (!window.confirm('Replace your current Noos.AI license key with the new key from noosai.co.uk?')) {
+                    return;
+                }
+            }
+            chrome.runtime.sendMessage({ action: "verifyLicenseKey", licenseKey: key }, (res) => {
+                if (res && res.success && res.isPremium) {
+                    const tier = res.tier || 'pro';
+                    chrome.storage.sync.set({
+                        isPremium: true,
+                        licenseTier: tier,
+                        licenseKey: key,
+                        licenseInvalid: false,
+                        lastVerifiedAt: Date.now(),
+                        useByokKey: tier === 'byok',
+                        totalFreeTierUsageCount: 0
+                    }, () => {
+                        const statusEl = document.getElementById('noosai-auto-activate-status');
+                        if (statusEl) {
+                            statusEl.style.display = 'block';
+                            statusEl.textContent = tier === 'byok'
+                                ? "Noos.AI BYOK Solo Activated Automatically!"
+                                : "Noos.AI Activated Automatically in Your Extension!";
+                            statusEl.style.color = "#4ade80";
+                        }
+                        showResultPanel("Noos.AI Activated!", {
+                            message: tier === 'byok'
+                                ? "Your BYOK Solo license is verified! Open Noos.AI Options to add your Gemini API key."
+                                : "Your license key has been verified and activated! You now have full access to your Noos.AI plan."
+                        }, 'success', false);
+                    });
+                } else {
                     const statusEl = document.getElementById('noosai-auto-activate-status');
                     if (statusEl) {
                         statusEl.style.display = 'block';
-                        statusEl.textContent = tier === 'byok'
-                            ? "Noos.AI BYOK Solo Activated Automatically!"
-                            : "Noos.AI Activated Automatically in Your Extension!";
-                        statusEl.style.color = "#4ade80";
+                        statusEl.textContent = res?.message || "Invalid or inactive license key.";
+                        statusEl.style.color = "#f87171";
                     }
-                    showResultPanel("Noos.AI Activated!", {
-                        message: tier === 'byok'
-                            ? "Your BYOK Solo license is verified! Open Noos.AI Options to add your local Gemini API key."
-                            : "Your license key has been verified and activated! You now have full access to your Noos.AI plan."
-                    }, 'success', false);
-                });
-            } else {
-                const statusEl = document.getElementById('noosai-auto-activate-status');
-                if (statusEl) {
-                    statusEl.style.display = 'block';
-                    statusEl.textContent = res?.message || "Invalid or inactive license key.";
-                    statusEl.style.color = "#f87171";
                 }
-            }
+            });
         });
     };
 
-    // 1. Check URL query parameter (?license_key=...)
-    const params = new URLSearchParams(window.location.search);
-    const urlKey = params.get('license_key') || params.get('key');
+    // 1. Check URL fragment (#license_key=...) or query (?license_key=...) strictly on noosai.co.uk/thank-you*
+    const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+    const searchParams = new URLSearchParams(window.location.search || '');
+    const urlKey = hashParams.get('license_key') || searchParams.get('license_key');
     if (urlKey) {
         activateKey(urlKey.trim());
     }
 
-    // 2. Check DOM attribute [data-noosai-license]
+    // 2. Check DOM attribute [data-noosai-license] strictly on noosai.co.uk/thank-you*
     const licenseNode = document.querySelector('[data-noosai-license]');
     if (licenseNode) {
         const attrKey = licenseNode.getAttribute('data-noosai-license');
@@ -2123,10 +2116,11 @@ function checkAndPerformLicenseAutoActivation() {
         const key = e.detail?.licenseKey;
         if (key) activateKey(key.trim());
     });
+    window.dispatchEvent(new CustomEvent('noosai-activator-ready'));
 }
 
 // --- Initialization Call ---
 initializeExtensionState();
 checkAndPerformLicenseAutoActivation();
-console.log("NoosAI Content Script: Initialization finished (v3.3.1)");
+console.log("NoosAI Content Script: Initialization finished (v3.4.0)");
 })();

@@ -4,9 +4,6 @@
   <meta charset="UTF-8">
   <title>NoosAI Popup</title>
   <link rel="stylesheet" href="popup.css">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 </head>
 
 <body class="nebula-glass">
@@ -44,11 +41,11 @@
           <div class="quota-progress-fill" id="quotaProgressFill" style="width: 0%;"></div>
         </div>
         <div class="pro-value-teaser" id="proValueTeaser">
-          <strong>Pro (from €9.99/mo):</strong> 1,000 Studio actions/mo, 200 Vision/mo — or <strong>€39 BYOK</strong> Unlimited Local Gemini
+          <strong>Pro Annual: €119.88/yr (€9.99/mo eq.)</strong> or €12.99/mo · 1,000 Studio &amp; 200 Vision/mo · Or <strong>€39 BYOK Solo</strong> (Direct Gemini API)
         </div>
       </div>
 
-      <button id="upgradeButton" class="button-upgrade">Upgrade to Pro — from €9.99/mo</button>
+      <button id="upgradeButton" class="button-upgrade">Pro Annual — €119.88/yr (€9.99/mo eq.)</button>
       
       <div id="licenseSection" class="license-area-pro">
         <input type="text" id="licenseKeyInput" placeholder="Have a License Key? Paste here">
@@ -59,7 +56,7 @@
 
     <!-- Core Action Section -->
     <button id="summarizePageButton" class="button button-primary" style="margin-bottom: 4px;">Summarize Current Page</button>
-    <button id="launchLiveHudButton" class="button button-live-hud" style="margin-bottom: 4px;">🎙️ Launch In-Call Live HUD</button>
+    <button id="launchLiveHudButton" class="button button-live-hud" style="margin-bottom: 4px;">🎙️ Launch Meeting Assistant</button>
 
     <!-- Analysis Section -->
     <div class="section custom-text-section">
@@ -86,17 +83,17 @@
         <div class="setting-item">
           <label for="personaSelect">Analyze As</label>
           <select id="personaSelect">
-            <option value="default">Default AI</option>
-            <option value="sales_rep">Sales Expert</option>
+            <option value="default">Default</option>
+            <option value="sales_rep">Sales Rep</option>
             <option value="marketer">Marketer</option>
-            <option value="student">Academic</option>
+            <option value="student">Student</option>
             <option value="developer">Developer</option>
           </select>
         </div>
       </div>
 
       <div class="action-grid">
-        <button id="analyzeSearchCustom" class="button">AI Search</button>
+        <button id="analyzeSearchCustom" class="button">AI Search <span class="mini-pro-badge">Pro / BYOK</span></button>
         <button id="analyzeExplainCustom" class="button">Explain</button>
         <button id="analyzeSimplifyCustom" class="button">Simplify</button>
         <button id="analyzeSentimentCustom" class="button">Sentiment</button>
@@ -112,13 +109,14 @@
       <div class="footer-pills">
         <a href="https://noosai.co.uk/app/" target="_blank" class="glass-pill-btn" title="Open Full Web Studio">Studio</a>
         <a href="#" id="openOptionsBtn" class="glass-pill-btn">Settings</a>
-        <a href="https://billing.stripe.com/p/login/7sIdUUabQ2n79y0cMM" target="_blank" class="glass-pill-btn">Billing</a>
+        <a href="https://billing.stripe.com/p/login/dRmfZggqG89y2L83B5f7i00" id="manageBillingBtn" target="_blank" class="glass-pill-btn">Billing</a>
         <a href="https://noosai.co.uk/#feedback-support" target="_blank" class="glass-pill-btn">Support</a>
       </div>
+      <div id="billingPortalStatus" class="status-message hidden" style="text-align: left; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fde68a; line-height: 1.45;"></div>
 
       <div class="footer-meta">
         <div id="usageCounter" class="usage-text">Usage: 0/10 today</div>
-        <div id="extensionVersion">v3.3.1</div>
+        <div id="extensionVersion">v3.4.0</div>
       </div>
     </footer>
   </div>

@@ -7,10 +7,16 @@
 
     // ─── 1. Bidirectional License & HUD Report Sync with Web Studio ──────────
     function syncWithWebStudio() {
-        const host = window.location.hostname;
-        if (!host.includes('noosai.co.uk') && host !== 'localhost' && host !== '127.0.0.1') return;
+        const isAllowedOrigin = window.location.origin === 'https://noosai.co.uk' ||
+            window.location.hostname === 'localhost' ||
+            window.location.hostname === '127.0.0.1';
+        if (!isAllowedOrigin) return;
 
         try {
+            const path = window.location.pathname || '';
+            // Only sync credentials/reports on /app paths, never on public marketing pages
+            if (!path.startsWith('/app')) return;
+
             // Handoff any pending HUD session report to cockpit.html?hud_report=1
             const params = new URLSearchParams(window.location.search);
             if (params.get('hud_report') === '1' && chrome?.storage?.local) {
@@ -27,9 +33,14 @@
                     const webKey = localStorage.getItem('noos_license_key');
                     if (extData?.licenseKey && !webKey) {
                         localStorage.setItem('noos_license_key', extData.licenseKey);
-                        localStorage.setItem('noos_is_premium', 'true');
-                        if (window.NoosLicensing && typeof window.NoosLicensing.refreshQuota === 'function') {
-                            window.NoosLicensing.refreshQuota();
+                        localStorage.setItem('noos_is_premium', String(Boolean(extData.isPremium)));
+                        window.dispatchEvent(new CustomEvent('noos-license-synced'));
+                    } else if (extData?.licenseKey && webKey === extData.licenseKey) {
+                        const prevPremium = localStorage.getItem('noos_is_premium');
+                        const nextPremium = String(Boolean(extData.isPremium));
+                        localStorage.setItem('noos_is_premium', nextPremium);
+                        if (prevPremium !== nextPremium) {
+                            window.dispatchEvent(new CustomEvent('noos-license-synced'));
                         }
                     } else if (webKey && !extData?.licenseKey) {
                         if (chrome?.runtime?.sendMessage) {
@@ -38,7 +49,9 @@
                                     chrome.storage.sync.set({
                                         licenseKey: webKey,
                                         isPremium: true,
-                                        licenseTier: resp.tier || 'pro'
+                                        licenseTier: resp.tier || 'pro',
+                                        licenseInvalid: false,
+                                        lastVerifiedAt: Date.now()
                                     });
                                 }
                             });
@@ -58,7 +71,7 @@
         const host = window.location.hostname;
         const path = window.location.pathname;
         if (host === 'meet.google.com') {
-            return /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}/i.test(path) || path.length > 5;
+            return /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:\/|$)/i.test(path);
         }
         if (host === 'teams.microsoft.com' || host === 'teams.live.com') {
             return true;
@@ -76,9 +89,19 @@
     let isExtensionEnabled = true;
     let isLiveHudAutoEnabled = true;
     let currentLicenseTier = 'free';
+    let onWindowMouseMove = null;
+    let onWindowMouseUp = null;
 
     function closeLiveHud() {
         stopLiveHudSession(false);
+        if (onWindowMouseMove) {
+            window.removeEventListener('mousemove', onWindowMouseMove);
+            onWindowMouseMove = null;
+        }
+        if (onWindowMouseUp) {
+            window.removeEventListener('mouseup', onWindowMouseUp);
+            onWindowMouseUp = null;
+        }
         if (hudHost) {
             hudHost.remove();
             hudHost = null;
@@ -191,7 +214,7 @@
                     backdrop-filter: blur(14px);
                     border: 1px solid rgba(0, 229, 255, 0.45);
                     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 0 16px rgba(0, 200, 255, 0.2);
-                    font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                     color: #f8fafc;
                     font-size: 13px;
                     font-weight: 600;
@@ -220,9 +243,9 @@
                 }
                 .close-x:hover { color: #fff; }
             </style>
-            <div class="launcher-pill" id="openHudBtn" title="Launch Noos.AI Webcam Teleprompter">
+            <div class="launcher-pill" id="openHudBtn" title="Launch Noos.AI Meeting Assistant">
                 <span class="pulse-dot"></span>
-                <span>Noos.AI Live Teleprompter</span>
+                <span>Noos.AI Meeting Assistant</span>
                 <button class="close-x" id="dismissLauncherBtn" title="Dismiss">&times;</button>
             </div>
         `;
@@ -278,7 +301,7 @@
                     border: 1px solid rgba(0, 212, 255, 0.38);
                     border-radius: 16px;
                     box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65), 0 0 24px rgba(0, 200, 255, 0.15);
-                    font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                     color: #f8fafc;
                     overflow: hidden;
                     user-select: none;
@@ -446,6 +469,30 @@
                     overflow: hidden;
                     text-overflow: ellipsis;
                 }
+                .consent-label {
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 8px;
+                    font-size: 11.5px;
+                    line-height: 1.4;
+                    color: #cbd5e1;
+                    background: rgba(255, 255, 255, 0.04);
+                    border: 1px solid rgba(255, 255, 255, 0.12);
+                    border-radius: 8px;
+                    padding: 7px 10px;
+                    cursor: pointer;
+                    user-select: text;
+                }
+                .consent-label input[type="checkbox"] {
+                    margin-top: 2px;
+                    accent-color: #00e5ff;
+                    flex-shrink: 0;
+                }
+                .stream-disclosure {
+                    font-size: 10.5px;
+                    color: #94a3b8;
+                    line-height: 1.35;
+                }
                 .error-banner {
                     color: #fda4af;
                     font-size: 12px;
@@ -456,7 +503,7 @@
             <div class="hud-wrap" id="hudWrap">
                 <div class="hud-header" id="hudDragHandle">
                     <div class="hud-brand">
-                        <span class="brand-cyan">Noos.AI</span>
+                        <span class="brand-cyan">Noos.AI Meeting Assistant</span>
                         <span class="status-pill" id="hudStatusPill">Ready</span>
                     </div>
                     <div class="hud-metrics">
@@ -480,9 +527,14 @@
                             </select>
                             <input type="text" id="hudContextInput" placeholder="Optional: Deal goal, pricing rules, or prospect notes…" />
                         </div>
+                        <label class="consent-label">
+                            <input type="checkbox" id="hudConsentCheckbox">
+                            <span>I confirm I have informed all call participants and obtained any legally required consent before capturing/streaming audio.</span>
+                        </label>
+                        <div class="stream-disclosure">Audio is streamed to Noos.AI (US Cloud Run) &amp; Google Gemini for live suggestions and transcript capture.</div>
                         <div class="btn-row">
                             <button class="primary-btn" id="startTabMicBtn" title="Captures both Tab Audio and your Microphone">▶ Start (Call + Mic Audio)</button>
-                            <button class="secondary-btn" id="startMicOnlyBtn" title="Instant start with Microphone only — no share popup">🎙️ Mic Only (Instant)</button>
+                            <button class="secondary-btn" id="startMicOnlyBtn" title="Starts capture using your microphone only">🎙️ Mic Only</button>
                         </div>
                         <div class="error-banner" id="hudErrorBanner"></div>
                     </div>
@@ -490,7 +542,7 @@
                     <div class="live-view" id="hudLiveView">
                         <div class="teleprompter-box">
                             <div class="say-label">
-                                <span id="hudSayHeader">🗣️ TELEPROMPTER • LISTENING FOR SPEECH…</span>
+                                <span id="hudSayHeader">🗣️ MEETING ASSISTANT • LISTENING FOR SPEECH…</span>
                                 <button class="icon-btn" id="hudCopyScriptBtn" style="padding:1px 6px;font-size:10px;">Copy</button>
                             </div>
                             <div class="say-script" id="hudSayScript">Listening to the conversation… speak naturally and your exact response script will stream here in real time.</div>
@@ -521,12 +573,14 @@
             origLeft = rect.left;
             origTop = rect.top;
         });
-        window.addEventListener('mousemove', (e) => {
+        onWindowMouseMove = (e) => {
             if (!isDragging) return;
             wrap.style.left = Math.max(0, origLeft + (e.clientX - startX)) + 'px';
             wrap.style.top = Math.max(0, origTop + (e.clientY - startY)) + 'px';
-        });
-        window.addEventListener('mouseup', () => { isDragging = false; });
+        };
+        onWindowMouseUp = () => { isDragging = false; };
+        window.addEventListener('mousemove', onWindowMouseMove);
+        window.addEventListener('mouseup', onWindowMouseUp);
 
         // Minimize / Close / Copy / Start / End handlers
         const hudBody = shadow.getElementById('hudBody');
@@ -554,7 +608,7 @@
         }
         if (currentLicenseTier === 'byok') {
             const eb = shadow.getElementById('hudErrorBanner');
-            eb.textContent = 'BYOK Solo uses local Gemini keys; Live Call HUD requires Hosted Pro (€9.99/mo) or Studio Team. ';
+            eb.textContent = 'BYOK Solo uses your direct Gemini key; Meeting Assistant requires Pro Annual (€119.88/yr, €9.99/mo eq.), Pro Monthly (€12.99/mo), or Studio Team. ';
             const upgradeLink = document.createElement('a');
             upgradeLink.href = 'https://noosai.co.uk/#pricing';
             upgradeLink.target = '_blank';
@@ -570,6 +624,13 @@
         if (!shadow) return;
         const errBanner = shadow.getElementById('hudErrorBanner');
         errBanner.style.display = 'none';
+
+        const consentBox = shadow.getElementById('hudConsentCheckbox');
+        if (!consentBox || !consentBox.checked) {
+            errBanner.textContent = 'Please check the confirmation box above to confirm you have informed all call participants and obtained any legally required consent before capturing/streaming audio.';
+            errBanner.style.display = 'block';
+            return;
+        }
 
         try {
             let micStream = null;
@@ -588,16 +649,18 @@
                         preferCurrentTab: true,
                         systemAudio: 'include'
                     });
+                    // Stop unused video track immediately so no bogus screen-share indicator or GPU burn remains
+                    sysStream.getVideoTracks().forEach(t => t.stop());
                 } catch (e) {
                     if (micStream) micStream.getTracks().forEach(t => t.stop());
-                    errBanner.textContent = 'Tab audio share cancelled — click "Mic Only (Instant)" if you only want microphone capture.';
+                    errBanner.textContent = 'Tab audio share cancelled — click "Mic Only" if you only want microphone capture.';
                     errBanner.style.display = 'block';
                     return;
                 }
                 if (!sysStream.getAudioTracks().length) {
                     if (micStream) micStream.getTracks().forEach(t => t.stop());
                     sysStream.getTracks().forEach(t => t.stop());
-                    errBanner.textContent = 'Please check "Also share tab audio" in the popup, or use "Mic Only (Instant)".';
+                    errBanner.textContent = 'Please check "Also share tab audio" in the popup, or use "Mic Only".';
                     errBanner.style.display = 'block';
                     return;
                 }
@@ -876,17 +939,26 @@
         });
     }
 
-    // Check meeting URL on load and SPA navigation events (no permanent 2s polling)
+    // Check meeting URL on load, SPA navigation events, and lightweight Meet title/URL observer
     let lastCheckedHref = '';
     function checkMeetingUrlChange() {
         if (window.location.href !== lastCheckedHref) {
             lastCheckedHref = window.location.href;
             if (isActiveMeetingUrl()) {
                 showMeetingLauncherPill();
+            } else {
+                removeLauncherPill();
             }
         }
     }
     checkMeetingUrlChange();
     window.addEventListener('popstate', checkMeetingUrlChange);
     window.addEventListener('hashchange', checkMeetingUrlChange);
+    if (window.location.hostname === 'meet.google.com') {
+        const titleEl = document.querySelector('title');
+        if (titleEl && typeof MutationObserver !== 'undefined') {
+            new MutationObserver(checkMeetingUrlChange).observe(titleEl, { childList: true });
+        }
+        setInterval(checkMeetingUrlChange, 2000);
+    }
 })();
